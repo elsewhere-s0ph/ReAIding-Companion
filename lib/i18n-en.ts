@@ -338,4 +338,13 @@ export const EN: Record<string, string> = {
   "Ampia": "Wide",
   "È disponibile una nuova versione dell'app.": "A new version of the app is available.",
   "Aggiorna": "Update",
+  "Sostieni il progetto": "Support the project",
+  "Sostieni reAIding companion": "Support reAIding companion",
+  "L'app è gratis, senza pubblicità e senza account. Se ti torna utile, un caffè aiuta a tenerla viva e a farla crescere.": "The app is free, ad-free and needs no account. If you find it useful, a coffee helps keep it alive and growing.",
+  "Offrimi un caffè su": "Buy me a coffee on",
+  "Nessun obbligo, nessun contenuto bloccato.": "No obligation, nothing locked.",
+  "Tutto resta gratis per tutti": "Everything stays free for everyone",
+  "Sostieni": "Support",
+  "Un progetto di": "A project by",
+  "Tutte le funzionalità": "All features",
 };

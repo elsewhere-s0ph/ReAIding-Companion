@@ -8,3 +8,7 @@ export const CONTACT_EMAIL = "flynnsarcadeproject@gmail.com";
 export const ISSUES_URL = "https://github.com/elsewhere-s0ph/ReAIding-Companion/issues";
 // Apre una nuova segnalazione su GitHub con il testo già compilato (si può leggere e modificare prima di inviare)
 export const issueUrl = (title: string, body: string) => `${ISSUES_URL}/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
+// Link della sezione "Sostieni il progetto" nella home
+export const KOFI_URL = "https://ko-fi.com/littlelsewhere";
+export const STUDIO_URL = "https://littlelsewhere.pages.dev/";
+export const LANDING_URL = "https://reaiding-home.pages.dev/";
