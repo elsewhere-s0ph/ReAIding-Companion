@@ -4,6 +4,7 @@ import Link from "next/link";
 import { getLastOpened, listBooks, type BookMeta } from "@/lib/library";
 import Cover from "./copertina";
 import { InstallButton } from "./pwa";
+import SupportCard from "./support";
 import Onboarding, { onboardingDone } from "./onboarding";
 import { useAiReady } from "@/lib/aiconfig";
 import { Blob, Empty, Icon, ShapeBg, TopBar, Wavy, Wordmark } from "./ui";
@@ -110,6 +111,7 @@ export default function Home() {
       )}
 
       <InstallButton />
+      <SupportCard />
       <p className="mt-8 text-center text-sm"><Link href="/aiuto" className="font-semibold text-primary underline">{t("Come funziona? Aiuto")}</Link></p>
     </main>
   );
