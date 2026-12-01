@@ -52,6 +52,7 @@ function PrivacyIt() {
         <section className="card">
           <h2 className="text-lg font-bold">Sito e servizi tecnici</h2>
           <p className="mt-2">Il sito è ospitato su GitHub Pages: come ogni sito, GitHub può registrare dati tecnici di connessione (come l'indirizzo IP) secondo la propria informativa. L'app non usa cookie di tracciamento. Lo script di accesso di Google viene caricato solo quando usi la sincronizzazione. Se usi "Segnala un problema", si apre GitHub con un testo (a volte precompilato con dati tecnici come modello e browser) che puoi leggere e modificare prima di inviarlo: l'app non invia nulla da sola.</p>
+          <p className="mt-2">Nella home ci sono link esterni facoltativi (pagina Ko-fi per le donazioni volontarie, sito Little Elsewhere e pagina di presentazione dell'app). Si aprono in una nuova scheda solo se li tocchi: l'app non invia loro nulla e da quel momento valgono le informative di quei siti.</p>
         </section>
 
         <section className="card">
@@ -118,6 +119,7 @@ function PrivacyEn() {
         <section className="card">
           <h2 className="text-lg font-bold">Site and technical services</h2>
           <p className="mt-2">The site is hosted on GitHub Pages: like any site, GitHub may record technical connection data (such as the IP address) according to its own notice. The app does not use tracking cookies. Google's sign-in script is loaded only when you use syncing. If you use "Report a problem", GitHub opens with a text (sometimes prefilled with technical data such as model and browser) that you can read and edit before sending: the app sends nothing by itself.</p>
+          <p className="mt-2">The home page has optional external links (the Ko-fi page for voluntary donations, the Little Elsewhere site and the app's presentation page). They open in a new tab only if you tap them: the app sends them nothing, and from then on their own notices apply.</p>
         </section>
 
         <section className="card">
