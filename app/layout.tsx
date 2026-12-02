@@ -5,9 +5,21 @@ import AppShell from "./appshell";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
+const SITE = "https://reaiding-companion.pages.dev";
+const LANDING = "https://reaiding-home.pages.dev/";
+const DESC = "Il compagno di lettura AI che non fa spoiler.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE),
   title: "reAIding companion",
-  description: "Il compagno di lettura AI che non fa spoiler.",
+  description: DESC,
+  // L'app non va indicizzata: chi cerca deve arrivare alla landing
+  robots: { index: false, follow: false },
+  openGraph: {
+    type: "website", siteName: "reAIding companion", title: "reAIding companion", description: DESC,
+    url: LANDING, images: [{ url: `${SITE}/og.png`, width: 1200, height: 630, alt: "reAIding companion" }],
+  },
+  twitter: { card: "summary_large_image", title: "reAIding companion", description: DESC, images: [`${SITE}/og.png`] },
   manifest: `${base}/manifest.webmanifest`,
   icons: {
     icon: [{ url: `${base}/icon.svg`, type: "image/svg+xml" }, { url: `${base}/icon-192.png`, sizes: "192x192", type: "image/png" }],
