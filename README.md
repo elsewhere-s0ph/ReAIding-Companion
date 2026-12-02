@@ -42,5 +42,5 @@ Assicurati di avere installato sul tuo sistema:
 
 1. Clona la repository:
    ```bash
-   git clone https://github.com/kevin-flynn89/reAIding-companion.git
+   git clone https://github.com/elsewhere-s0ph/ReAIding-Companion.git
    cd reAIding-companion
