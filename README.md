@@ -4,7 +4,7 @@
 
 **ReAIding-Companion** è un'applicazione web pensata come un *compagno di lettura intelligente*. Unisce la comodità di un lettore di eBook alla potenza dell'Intelligenza Artificiale, elaborando i dati **direttamente nel tuo browser** per garantire la massima privacy e velocità.
 
-🔗 **[Prova la Demo Live su GitHub Pages](https://kevin-flynn89.github.io/reAIding-companion/)**
+🔗 **[Prova la Demo Live](https://reaiding-companion.pages.dev/)**
 
 ---
 
