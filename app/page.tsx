@@ -34,7 +34,7 @@ export default function Home() {
   return (
     <main>
       {guida && <Onboarding onClose={() => setGuida(false)} />}
-      <TopBar title={<Wordmark />} sub={`${saluto()}! ${t("Leggi, e chiedi senza spoiler.")}`} />
+      <TopBar title={<><Wordmark /> <span className="text-2xl font-medium text-on-surface-variant md:text-3xl">companion</span></>} sub={`${saluto()}! ${t("Leggi, e chiedi senza spoiler.")}`} />
 
       {ready === false && (
         <Link href="/impostazioni" className="card card-lift mb-4 flex items-center gap-4 bg-tertiary-container text-on-tertiary-container">
