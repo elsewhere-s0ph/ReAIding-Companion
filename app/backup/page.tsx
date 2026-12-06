@@ -5,6 +5,7 @@ import { listBooks, type BookMeta } from "@/lib/library";
 import { Icon, TopBar } from "../ui";
 import { driveConfigured, getToken, signOut } from "@/lib/drive";
 import { lastSync, syncAll } from "@/lib/sync";
+import { DRIVE_SYNC_ENABLED } from "@/lib/legal";
 import { backupName, importBackup, makeBackup } from "@/lib/backup";
 import { numLocale, t } from "@/lib/i18n";
 
@@ -75,14 +76,19 @@ export default function Backup() {
 
   return (
     <main>
-      <TopBar title={t("Backup")} sub={t("Sincronizza e salva i tuoi libri")} back="/" backLabel={t("Torna alla home")} />
+      <TopBar title={t("Backup")} sub={DRIVE_SYNC_ENABLED ? t("Sincronizza e salva i tuoi libri") : t("Salva i tuoi libri")} back="/" backLabel={t("Torna alla home")} />
       <p className="mt-2 text-sm text-on-surface-variant">{t("Salva libri, punto di lettura, chat e memoria in un file. Con lo stesso file li porti su un altro dispositivo o li ripristini.")}</p>
 
       {msg && <p role="status" className={`mt-4 ${msg.ok ? "banner" : "banner-error"}`}>{msg.text}</p>}
 
       <section className="card mt-6">
         <h2 className="text-lg font-semibold">{t("Sincronizza con Google Drive")}</h2>
-        {drive ? (
+        {!DRIVE_SYNC_ENABLED ? (
+          <>
+            <p className="mt-2"><span className="inline-flex items-center rounded-full bg-tertiary-container px-3 py-1 text-sm font-semibold text-on-tertiary-container">{t("Presto disponibile")}</span></p>
+            <p className="mt-3 text-sm text-on-surface-variant">{t("La sincronizzazione con Google Drive arriverà più avanti. Nel frattempo puoi salvare e ripristinare i tuoi libri con il backup su file qui sotto.")}</p>
+          </>
+        ) : drive ? (
           <>
             <p className="mt-2 text-sm text-on-surface-variant">{t("Porta libri, capitolo, chat e memoria su tutti i tuoi dispositivi. I dati vanno in una cartella nascosta del tuo Drive, visibile solo a questa app. Premi il pulsante dopo aver letto e quando cambi dispositivo.")}</p>
             <button onClick={sincronizza} disabled={syncing} className="btn btn-filled mt-4 w-full">
