@@ -1,46 +1,224 @@
-# 📚 reAIding-Companion
+<div align="center">
 
-**reAIding-Companion** è un'applicazione web pensata come un *compagno di lettura intelligente*. Unisce la comodità di un lettore di eBook alla potenza dell'Intelligenza Artificiale, elaborando i dati **direttamente nel tuo browser** per garantire la massima privacy e velocità.
+<img src="public/icon-512.png" alt="reAIding companion" width="120" />
 
-🔗 **[Prova la Demo Live](https://reaiding-companion.pages.dev/)**
+# reAIding companion
 
----
+**An AI reading companion that never spoils.**
+It only sees the text you have already read.
 
-## ✨ Funzionalità Principali
+[Live app](https://reaiding-companion.pages.dev) · [Landing page](https://reaiding-home.pages.dev/) · [Releases](../../releases) · [Issues](../../issues)
 
-- 📖 **Lettura Multi-Formato**: Carica, decomprimi e leggi i tuoi eBook preferiti (con supporto nativo per archivi e file `.mobi`).
-- 🤖 **AI On-Device (Privacy-First)**: Grazie a *Transformers.js*, le funzioni AI (come assistenti alla lettura, riassunti o analisi del testo) vengono eseguite localmente sul tuo dispositivo. Nessun dato sensibile viene inviato a server esterni!
-- 💾 **Salvataggio Locale**: I progressi di lettura, le preferenze e la cache dei modelli AI vengono memorizzati in modo sicuro tramite IndexedDB.
-- 🎨 **UI Moderna e Responsive**: Un'interfaccia utente pulita, minimalista e ottimizzata per ogni dispositivo (desktop, tablet, mobile).
-- ⚡ **Zero-Backend**: Essendo una Web App puramente client-side, puoi usarla offline (dopo il download iniziale dei modelli) e ospitarla gratuitamente su qualsiasi servizio di static hosting.
+[English](#english) · [Italiano](#italiano)
 
----
-
-## 🛠️ Tecnologie Utilizzate
-
-Il progetto è costruito con uno stack moderno e altamente performante:
-
-- **Framework**: [Next.js 14](https://nextjs.org/) (App Router) & React 18
-- **Linguaggi**: TypeScript, JavaScript
-- **Styling**: [Tailwind CSS](https://tailwindcss.com/)
-- **AI & Machine Learning**: [@xenova/transformers](https://github.com/xenova/transformers.js) (Esecuzione di modelli ONNX nel browser)
-- **Parsing Documenti**: [@lingo-reader/mobi-parser](https://www.npmjs.com/package/@lingo-reader/mobi-parser), [JSZip](https://stuk.github.io/jszip/)
-- **Storage**: [idb-keyval](https://github.com/jakearchibald/idb-keyval) (Gestione semplificata di IndexedDB)
+</div>
 
 ---
 
-## 🚀 Come Iniziare (Sviluppo Locale)
+# English
 
-Se vuoi esplorare il codice o contribuire al progetto, segui questi passaggi per configurare l'ambiente in locale.
+## Overview
 
-### Prerequisiti
-Assicurati di avere installato sul tuo sistema:
-- [Node.js](https://nodejs.org/) (versione 18.x o superiore)
-- [npm](https://www.npmjs.com/) (o `yarn` / `pnpm`)
+reAIding companion is a mobile-first, installable web app (PWA) for readers. Import your own DRM-free books (EPUB, MOBI), read them in the built-in reader and ask questions about the story. The **Spoiler Shield** guarantees the AI never receives text beyond the chapter you have reached.
 
-### Installazione
+There is no backend: the app is a static site, your library lives in your browser, and AI runs either with your own API key or fully on your device.
 
-1. Clona la repository:
-   ```bash
-   git clone https://github.com/elsewhere-s0ph/ReAIding-Companion.git
-   cd reAIding-companion
+## Features
+
+- **Spoiler Shield**: retrieval is filtered by chapter *before* anything reaches the model.
+- **Local-first library**: EPUB and MOBI import, covers, reading position and bookmarks, stored in IndexedDB.
+- **Built-in reader**: themes and font settings, search within the chapters you have read, bookmarks.
+- **Bring your own AI (BYOK)**: Anthropic, OpenAI, Google Gemini, or any OpenAI-compatible endpoint (custom base URL). Keys stay on your device.
+- **On-device AI**: run a small model in the browser with WebGPU (WebLLM), no key and no network after download.
+- **Chat with history** and a **story memory** (characters, places, objects, mysteries, events).
+- **Italian and English** UI; the AI answers in the language of your question.
+- **Offline and installable**: service worker with precache and a user-controlled update prompt.
+- **File backup and restore** (JSON). Google Drive sync is implemented but currently disabled (*coming soon*).
+- Free, no ads, no account.
+
+## How the Spoiler Shield works
+
+1. On import, each book is split into chapters and then into overlapping passages.
+2. Passages are indexed locally: BM25 plus multilingual embeddings (`multilingual-e5-small`), merged with Reciprocal Rank Fusion.
+3. The reader's position (`maxRead`) is stored per book, separately from the chapter currently open.
+4. A single filter, `applyShield`, drops every passage after `maxRead` before prompt construction. `buildAsk` throws if it ever receives content beyond the current chapter.
+5. Only the filtered passages, your question and your own notes are sent to the model.
+
+## Supported AI
+
+| Mode | Providers / models | Notes |
+|---|---|---|
+| Cloud (BYOK) | Anthropic, OpenAI, Google Gemini, OpenAI-compatible | You enter your own key; browser CORS support depends on the provider |
+| On-device | Llama 3.2 1B, Qwen3 1.7B, Llama 3.2 3B, Qwen3 4B (via WebLLM) | Needs WebGPU and enough memory; one-time download |
+
+## Privacy
+
+- Books, chats, notes and settings are stored locally (IndexedDB / localStorage).
+- There is no analytics and no server of ours. Requests go straight from your browser to the AI provider you choose.
+- Your API key is never uploaded, never synced and never included in backups.
+- The optional Google script is loaded only if you use Drive sync.
+- See the in-app Privacy and Terms pages. Use it only with books you have the right to read and use; DRM is not removed.
+
+## Install
+
+- **Browser**: open https://reaiding-companion.pages.dev and use "Install" / "Add to Home screen".
+- **Android APK**: download the latest `.apk` from [Releases](../../releases). Android may show a Play Protect warning because the app is not on the Play Store.
+
+## Tech stack
+
+Next.js 14 (static export) · React 18 · TypeScript · Tailwind CSS · Material 3 Expressive design · `idb-keyval` · `jszip` · `@lingo-reader/mobi-parser` · `@mlc-ai/web-llm` · `@xenova/transformers` · hand-written service worker.
+
+## Development
+
+Requirements: Node.js 20+.
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm run build      # static site in ./out
+```
+
+To serve under a sub-path (for example GitHub Pages), set the base path at build time:
+
+```bash
+NEXT_PUBLIC_BASE_PATH=/ReAIding-Companion npm run build
+```
+
+### Project structure
+
+```
+app/        Pages and UI (Next.js App Router, one folder per screen)
+lib/        Logic: parsing, RAG and Spoiler Shield, AI providers, local models,
+            sync/backup, i18n (lib/i18n.ts, lib/i18n-en.ts), legal info (lib/legal.ts)
+public/     Manifest, icons, screenshots, service worker (sw.js), _headers
+```
+
+Notes:
+- UI strings are written in Italian and translated through `lib/i18n-en.ts` (keyed by the Italian text).
+- `lib/legal.ts` holds publisher, contact, public links and the `DRIVE_SYNC_ENABLED` switch.
+- Google Drive sync uses the `drive.appdata` scope only (a hidden app folder); it needs an OAuth client ID set in `lib/googleConfig.ts`.
+
+## Deployment
+
+The site is a plain static export (`out/`). It is deployed on **Cloudflare Pages** (build command `npm run build`, output directory `out`). `public/_headers` sets security and cache headers. A GitHub Pages workflow is also included in `.github/workflows/`.
+
+## Roadmap
+
+- Google Drive sync (waiting for Google app verification and a custom domain).
+- More interface languages.
+- Further quality work on answers and on-device models.
+
+## Contributing
+
+Bug reports and ideas are welcome in [Issues](../../issues). Please include your device, browser and the AI mode you were using. The in-app "Report a problem" button opens a pre-filled issue.
+
+## License
+
+[MIT](LICENSE) © 2026 s0ph
+
+A project by [Little Elsewhere](https://littlelsewhere.pages.dev/) · [Support on Ko-fi](https://ko-fi.com/littlelsewhere)
+
+---
+
+# Italiano
+
+## Panoramica
+
+reAIding companion è una web app (PWA) installabile, pensata prima di tutto per il telefono. Importa i tuoi libri senza DRM (EPUB, MOBI), leggili nel lettore integrato e fai domande sulla storia. Lo **Spoiler Shield** garantisce che l'AI non riceva mai testo oltre il capitolo a cui sei arrivato.
+
+Non c'è un backend: l'app è un sito statico, la libreria resta nel tuo browser e l'AI funziona con la tua chiave API oppure interamente sul tuo dispositivo.
+
+## Funzioni
+
+- **Spoiler Shield**: il recupero dei passaggi è filtrato per capitolo *prima* che qualcosa arrivi al modello.
+- **Libreria locale**: importazione EPUB e MOBI, copertine, punto di lettura e segnalibri, salvati in IndexedDB.
+- **Lettore integrato**: temi e impostazioni del testo, ricerca nei capitoli letti, segnalibri.
+- **Porta la tua AI (BYOK)**: Anthropic, OpenAI, Google Gemini o qualsiasi endpoint compatibile OpenAI (base URL personalizzato). Le chiavi restano sul tuo dispositivo.
+- **AI sul dispositivo**: un modello piccolo nel browser con WebGPU (WebLLM), senza chiave e senza rete dopo il download.
+- **Chat con cronologia** e **memoria della storia** (personaggi, luoghi, oggetti, misteri, eventi).
+- Interfaccia in **italiano e inglese**; l'AI risponde nella lingua della tua domanda.
+- **Offline e installabile**: service worker con precache e aggiornamento deciso dall'utente.
+- **Backup e ripristino su file** (JSON). La sincronizzazione con Google Drive è implementata ma al momento disattivata (*in arrivo*).
+- Gratuita, senza pubblicità e senza account.
+
+## Come funziona lo Spoiler Shield
+
+1. All'importazione ogni libro viene diviso in capitoli e poi in passaggi sovrapposti.
+2. I passaggi sono indicizzati in locale: BM25 più embedding multilingua (`multilingual-e5-small`), uniti con Reciprocal Rank Fusion.
+3. La posizione di lettura (`maxRead`) è salvata per ogni libro, separata dal capitolo aperto in quel momento.
+4. Un unico filtro, `applyShield`, scarta ogni passaggio oltre `maxRead` prima di costruire il prompt. `buildAsk` genera un errore se riceve contenuto oltre il capitolo corrente.
+5. Al modello arrivano solo i passaggi filtrati, la tua domanda e le tue note.
+
+## AI supportate
+
+| Modalità | Provider / modelli | Note |
+|---|---|---|
+| Cloud (BYOK) | Anthropic, OpenAI, Google Gemini, compatibile OpenAI | Inserisci la tua chiave; il CORS dal browser dipende dal provider |
+| Sul dispositivo | Llama 3.2 1B, Qwen3 1.7B, Llama 3.2 3B, Qwen3 4B (tramite WebLLM) | Servono WebGPU e memoria sufficiente; download una tantum |
+
+## Privacy
+
+- Libri, chat, note e impostazioni sono salvati in locale (IndexedDB / localStorage).
+- Nessuna analitica e nessun nostro server. Le richieste vanno direttamente dal tuo browser al provider AI che scegli.
+- La tua chiave API non viene mai caricata, sincronizzata o inclusa nei backup.
+- Lo script Google opzionale viene caricato solo se usi la sincronizzazione con Drive.
+- Vedi le pagine Privacy e Condizioni nell'app. Usala solo con libri che hai il diritto di leggere e usare; il DRM non viene rimosso.
+
+## Installazione
+
+- **Browser**: apri https://reaiding-companion.pages.dev e usa "Installa" / "Aggiungi a schermata Home".
+- **APK Android**: scarica l'ultimo `.apk` da [Releases](../../releases). Android può mostrare un avviso di Play Protect perché l'app non è sul Play Store.
+
+## Stack tecnico
+
+Next.js 14 (export statico) · React 18 · TypeScript · Tailwind CSS · design Material 3 Expressive · `idb-keyval` · `jszip` · `@lingo-reader/mobi-parser` · `@mlc-ai/web-llm` · `@xenova/transformers` · service worker scritto a mano.
+
+## Sviluppo
+
+Requisiti: Node.js 20+.
+
+```bash
+npm install
+npm run dev        # http://localhost:3000
+npm run build      # sito statico in ./out
+```
+
+Per servire il sito sotto un sotto-percorso (per esempio GitHub Pages), imposta il base path in fase di build:
+
+```bash
+NEXT_PUBLIC_BASE_PATH=/ReAIding-Companion npm run build
+```
+
+### Struttura del progetto
+
+```
+app/        Pagine e interfaccia (Next.js App Router, una cartella per schermata)
+lib/        Logica: parsing, RAG e Spoiler Shield, provider AI, modelli locali,
+            sync/backup, i18n (lib/i18n.ts, lib/i18n-en.ts), info legali (lib/legal.ts)
+public/     Manifest, icone, screenshot, service worker (sw.js), _headers
+```
+
+Note:
+- Le stringhe dell'interfaccia sono scritte in italiano e tradotte tramite `lib/i18n-en.ts` (chiave = testo italiano).
+- `lib/legal.ts` contiene editore, contatto, link pubblici e l'interruttore `DRIVE_SYNC_ENABLED`.
+- La sincronizzazione con Drive usa solo lo scope `drive.appdata` (cartella nascosta dell'app) e richiede un ID client OAuth in `lib/googleConfig.ts`.
+
+## Pubblicazione
+
+Il sito è un export statico (`out/`). È pubblicato su **Cloudflare Pages** (comando di build `npm run build`, cartella di output `out`). `public/_headers` imposta gli header di sicurezza e di cache. In `.github/workflows/` è incluso anche un workflow per GitHub Pages.
+
+## Roadmap
+
+- Sincronizzazione con Google Drive (in attesa della verifica dell'app da parte di Google e di un dominio proprio).
+- Altre lingue per l'interfaccia.
+- Ulteriore lavoro sulla qualità delle risposte e sui modelli sul dispositivo.
+
+## Contribuire
+
+Segnalazioni di bug e idee sono benvenute in [Issues](../../issues). Indica dispositivo, browser e modalità AI usata. Il pulsante "Segnala un problema" nell'app apre una segnalazione già compilata.
+
+## Licenza
+
+[MIT](LICENSE) © 2026 s0ph
+
+Un progetto di [Little Elsewhere](https://littlelsewhere.pages.dev/) · [Sostienici su Ko-fi](https://ko-fi.com/littlelsewhere)
