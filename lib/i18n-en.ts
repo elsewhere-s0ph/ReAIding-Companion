@@ -347,4 +347,7 @@ export const EN: Record<string, string> = {
   "Sostieni": "Support",
   "Un progetto di": "A project by",
   "Tutte le funzionalità": "All features",
+  "Presto disponibile": "Coming soon",
+  "La sincronizzazione con Google Drive arriverà più avanti. Nel frattempo puoi salvare e ripristinare i tuoi libri con il backup su file qui sotto.": "Google Drive sync is coming later. In the meantime you can save and restore your books with the file backup below.",
+  "Salva i tuoi libri": "Save your books",
 };

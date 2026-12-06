@@ -12,3 +12,5 @@ export const issueUrl = (title: string, body: string) => `${ISSUES_URL}/new?titl
 export const KOFI_URL = "https://ko-fi.com/littlelsewhere";
 export const STUDIO_URL = "https://littlelsewhere.pages.dev/";
 export const LANDING_URL = "https://reaiding-home.pages.dev/";
+// Sincronizzazione Google Drive: false = mostra "Presto disponibile" in Backup (rimettere true quando Google approva l'app)
+export const DRIVE_SYNC_ENABLED = false;
