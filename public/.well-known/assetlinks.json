@@ -1,1 +1,8 @@
-asfa
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "com.reaidingcompanion.dev",
+        "sha256_cert_fingerprints": ["57:76:98:A7:0E:55:8E:46:C8:16:D4:AF:3D:0E:01:DE:31:B4:CE:9E:3E:1E:FB:D1:FF:24:EA:47:7C:89:A9:04"]
+      }
+    }]
