@@ -23,6 +23,8 @@ function normalize(msgs: ChatMsg[]): ChatMsg[] {
   return out;
 }
 
+const GROQ_BASE = "https://api.groq.com/openai/v1";
+const groqReasoning = (model: string) => /gpt-oss/i.test(model);
 const reasoning = (model: string) => /^(o\d|gpt-5)/i.test(model);
 const thinking = (model: string) => /gemini-(2\.5|3)/i.test(model);
 
@@ -77,12 +79,14 @@ async function callProvider(a: Active, model: string, o: ChatOpts): Promise<stri
     inT = d.usageMetadata?.promptTokenCount; outT = d.usageMetadata?.candidatesTokenCount;
   } else {
     // OpenAI e provider compatibili
-    const isOpenAI = p === "openai";
-    const base = isOpenAI ? "https://api.openai.com/v1" : a.baseUrl.trim().replace(/\/+$/, "");
+    const isOpenAI = p === "openai", isGroq = p === "groq";
+    const base = isOpenAI ? "https://api.openai.com/v1" : isGroq ? GROQ_BASE : a.baseUrl.trim().replace(/\/+$/, "");
     const body: any = { model, messages: [{ role: "system", content: o.system }, ...msgs] };
     if (isOpenAI) {
       body.max_completion_tokens = reasoning(model) ? Math.max(o.maxTokens * 4, 2000) : o.maxTokens;
       if (!reasoning(model)) body.temperature = o.temperature ?? 0.2;
+    } else if (isGroq && groqReasoning(model)) {
+      body.reasoning_effort = "low"; body.max_tokens = o.maxTokens * 2 + 300; body.temperature = o.temperature ?? 0.2;
     } else {
       body.max_tokens = o.maxTokens; body.temperature = o.temperature ?? 0.2;
     }
@@ -92,6 +96,7 @@ async function callProvider(a: Active, model: string, o: ChatOpts): Promise<stri
     inT = d.usage?.prompt_tokens; outT = d.usage?.completion_tokens;
   }
   addUsage(Number(inT) || 0, Number(outT) || 0);
+  if (p === "groq") text = text.replace(/<think>[\s\S]*?<\/think>/g, ""); // alcuni modelli mostrano il ragionamento
   text = text.trim();
   if (!text) throw new AiError("other", t("L'AI ha restituito una risposta vuota. Riprova, o prova un altro modello."));
   return text;
@@ -124,13 +129,14 @@ export async function listModels(provider: Provider, apiKey: string, baseUrl: st
   try {
     if (provider === "anthropic") r = await fetch("https://api.anthropic.com/v1/models?limit=100", { headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" } });
     else if (provider === "gemini") r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", { headers: { "x-goog-api-key": key } });
-    else r = await fetch(`${provider === "openai" ? "https://api.openai.com/v1" : baseUrl.trim().replace(/\/+$/, "")}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {} });
+    else r = await fetch(`${provider === "openai" ? "https://api.openai.com/v1" : provider === "groq" ? GROQ_BASE : baseUrl.trim().replace(/\/+$/, "")}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {} });
   } catch { throw new AiError("network", t("Non riesco a raggiungere il provider.")); }
   const d = await readBody(r);
   if (!r.ok) throw httpError(r.status, d);
   let ids: string[] = [];
   if (provider === "gemini") ids = (d.models || []).filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent")).map((m: any) => String(m.name).replace(/^models\//, ""));
   else ids = (d.data || []).map((m: any) => String(m.id));
+  if (provider === "groq") ids = ids.filter((i) => !/(whisper|tts|orpheus|guard|safeguard|compound|embed|distil|moderation|vision)/i.test(i));
   if (provider === "openai") ids = ids.filter((i) => /^(gpt|o\d|chatgpt)/i.test(i) && !/(audio|realtime|tts|transcribe|image|embedding|moderation|search)/i.test(i));
   return ids.sort();
 }
@@ -161,6 +167,11 @@ export function pickModels(provider: Provider, ids: string[]): { main: string; c
     const bad = /(image|tts|live|audio|embedding|robotics|computer|thinking|vision|learnlm|gemma|nano|banana|customtools|deep-research|aqa)/;
     main = best(ids, (i) => /^gemini-[\d.]+-flash(-preview.*)?$/.test(i) || /^gemini-[\d.]+-flash-\d+$/.test(i), bad) || best(ids, (i) => /^gemini-[\d.]+-pro/.test(i), bad);
     cheap = best(ids, (i) => /flash-lite/.test(i), bad);
+  } else if (provider === "groq") {
+    // Elenco di Groq: preferisco i modelli grandi di uso generale; il più piccolo per la memoria
+    const pick = (res: RegExp[]) => { for (const r of res) { const m = ids.filter((i) => r.test(i)).sort((x, y) => y.length - x.length)[0]; if (m) return m; } };
+    main = pick([/llama-3\.3-70b/, /gpt-oss-120b/, /70b/, /qwen/, /llama/]);
+    cheap = pick([/llama-3\.1-8b/, /gpt-oss-20b/, /8b/]);
   }
   const first = ids[0];
   main = main || first; cheap = cheap || main;

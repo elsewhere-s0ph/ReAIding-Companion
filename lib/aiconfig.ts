@@ -4,11 +4,12 @@ import { localReadyFor } from "./localllm";
 
 // Impostazioni dell'AI scelta dall'utente. La chiave resta SOLO su questo dispositivo (localStorage):
 // non entra nei backup e non viene mai inviata a nessuno tranne al provider scelto.
-export type Provider = "anthropic" | "openai" | "gemini" | "custom" | "local";
+export type Provider = "anthropic" | "openai" | "gemini" | "groq" | "custom" | "local";
 export const PROVIDERS: { id: Provider; label: string; keyUrl: string; keyHelp: string; modelsUrl: string }[] = [
   { id: "anthropic", label: "Anthropic (Claude)", keyUrl: "https://console.anthropic.com/settings/keys", keyHelp: "console.anthropic.com → API Keys", modelsUrl: "https://docs.claude.com/en/docs/about-claude/models/overview" },
   { id: "openai", label: "OpenAI", keyUrl: "https://platform.openai.com/api-keys", keyHelp: "platform.openai.com → API keys", modelsUrl: "https://platform.openai.com/docs/models" },
   { id: "gemini", label: "Google Gemini", keyUrl: "https://aistudio.google.com/apikey", keyHelp: "aistudio.google.com → Get API key", modelsUrl: "https://ai.google.dev/gemini-api/docs/models" },
+  { id: "groq", label: "Groq", keyUrl: "https://console.groq.com/keys", keyHelp: "console.groq.com → API Keys", modelsUrl: "https://console.groq.com/docs/models" },
   { id: "local", label: "Sul dispositivo (offline)", keyUrl: "", keyHelp: "Nessuna chiave e nessun costo: un piccolo modello gira sul tuo telefono. Più lento e meno preciso delle AI esterne.", modelsUrl: "" },
   { id: "custom", label: "Altro (compatibile OpenAI)", keyUrl: "", keyHelp: "OpenRouter, Groq, Mistral, un modello locale...", modelsUrl: "" },
 ];
