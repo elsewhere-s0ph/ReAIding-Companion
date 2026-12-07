@@ -350,4 +350,10 @@ export const EN: Record<string, string> = {
   "Presto disponibile": "Coming soon",
   "La sincronizzazione con Google Drive arriverà più avanti. Nel frattempo puoi salvare e ripristinare i tuoi libri con il backup su file qui sotto.": "Google Drive sync is coming later. In the meantime you can save and restore your books with the file backup below.",
   "Salva i tuoi libri": "Save your books",
+  "Memoria automatica": "Automatic memory",
+  "Aggiorna la memoria mentre leggo": "Update the memory while I read",
+  "Non disponibile con l'AI sul dispositivo: la memoria richiede un'AI esterna.": "Not available with on-device AI: the memory needs an external AI.",
+  "Quando passi al capitolo successivo, l'app analizza in background i capitoli che hai finito (fino a 3 per volta). Usa richieste e token del tuo provider: con un piano gratuito può esaurire la quota giornaliera. Se qualcosa va storto si ferma da sola; resta sempre il pulsante in Memoria.": "When you move to the next chapter, the app analyzes the chapters you have finished in the background (up to 3 at a time). It uses your provider's requests and tokens: on a free plan it can use up the daily quota. If something goes wrong it stops by itself; the button in Memory is always there.",
+  "Aggiorno la memoria in background...": "Updating the memory in the background...",
+  "Aggiornamento automatico della memoria sospeso: {e} Puoi usare il pulsante in Memoria.": "Automatic memory update paused: {e} You can use the button in Memory.",
 };
