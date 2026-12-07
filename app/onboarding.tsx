@@ -12,7 +12,7 @@ const markDone = () => { try { localStorage.setItem(KEY, "1"); } catch { /* igno
 const SLIDES: { icon: IconName; shape: ShapeName; title: string; text: string }[] = [
   { icon: "shield", shape: "cookie", title: "Leggi e chiedi, senza spoiler", text: "reAIding companion è il compagno di lettura che risponde alle tue domande sul libro usando solo ciò che hai già letto. Lo chiamiamo Spoiler Shield: l'AI non vede i capitoli che non hai ancora raggiunto." },
   { icon: "book", shape: "flower", title: "Aggiungi il tuo libro", text: "Carica un file EPUB o MOBI senza protezione DRM. Il libro resta sul tuo dispositivo: non lo carichiamo da nessuna parte. Poi leggi nell'app e il punto di lettura avanza da solo." },
-  { icon: "spark", shape: "burst", title: "Collega un'AI", text: "In Opzioni hai due strade: inserire la tua chiave AI (Anthropic, OpenAI o Gemini), oppure scaricare un modello che gira sul telefono, senza chiave e senza costi. Tutto gratuito, senza account." },
+  { icon: "spark", shape: "burst", title: "Collega un'AI", text: "In Opzioni hai due strade: inserire la tua chiave AI (Anthropic, OpenAI, Gemini o Groq), oppure scaricare un modello che gira sul telefono, senza chiave e senza costi. Tutto gratuito, senza account." },
 ];
 
 // Guida di benvenuto in 3 schermate. Si mostra al primo avvio (libreria vuota) e si può rivedere da Aiuto.
