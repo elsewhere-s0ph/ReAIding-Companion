@@ -5,6 +5,7 @@ import { PROVIDERS, clearKeys, loadConfig, profileOf, saveConfig, useUsage, type
 import { chat, forgetAutoModels, listModels, pickModels, resolveModels } from "@/lib/llm";
 import { Icon, TopBar } from "../ui";
 import Locale from "./locale";
+import { autoMemOn, setAutoMem } from "@/lib/automem";
 import { chooseLang, getLang, numLocale, t } from "@/lib/i18n";
 
 export default function Impostazioni() {
@@ -18,8 +19,9 @@ export default function Impostazioni() {
   const [busy, setBusy] = useState<"" | "test" | "models">("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const usage = useUsage();
+  const [autoMem, setAutoMemState] = useState(false);
 
-  useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); }, []);
+  useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setAutoMemState(autoMemOn()); }, []);
   if (!cfg || !draft) return <main><TopBar title={t("Impostazioni")} /></main>;
 
   const provider = cfg.provider;
@@ -175,6 +177,17 @@ export default function Impostazioni() {
         <h2 className="text-lg font-bold">{t("Uso di oggi")}</h2>
         <p className="mt-1 text-sm text-on-surface-variant">{t("Su questo dispositivo: {a} token inviati, {b} ricevuti. Il costo dipende dal tuo provider e dal modello scelto: controlla il suo pannello per i dati ufficiali.", { a: usage.inT.toLocaleString(numLocale()), b: usage.outT.toLocaleString(numLocale()) })}</p>
       </section>)}
+
+      <section className="card mt-4">
+        <h2 className="text-lg font-bold">{t("Memoria automatica")}</h2>
+        <label className="mt-3 flex items-start gap-3">
+          <input type="checkbox" checked={autoMem} disabled={provider === "local"} onChange={(e) => { setAutoMem(e.target.checked); setAutoMemState(e.target.checked); }} className="mt-1 h-5 w-5 shrink-0 accent-primary" />
+          <span className="text-sm">{t("Aggiorna la memoria mentre leggo")}</span>
+        </label>
+        <p className="mt-2 text-sm text-on-surface-variant">{provider === "local"
+          ? t("Non disponibile con l'AI sul dispositivo: la memoria richiede un'AI esterna.")
+          : t("Quando passi al capitolo successivo, l'app analizza in background i capitoli che hai finito (fino a 3 per volta). Usa richieste e token del tuo provider: con un piano gratuito può esaurire la quota giornaliera. Se qualcosa va storto si ferma da sola; resta sempre il pulsante in Memoria.")}</p>
+      </section>
 
       <button onClick={rimuovi} className="btn btn-danger btn-sm mt-6"><Icon name="trash" className="h-4 w-4" />{t("Rimuovi chiave da questo dispositivo")}</button>
 
