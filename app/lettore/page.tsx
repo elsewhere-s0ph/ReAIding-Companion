@@ -6,6 +6,7 @@ import { chunkWork } from "@/lib/rag";
 import Conversazione from "../conversazione";
 import { Empty, Icon, TopBar } from "../ui";
 import { loadBm, markDeleted, newBm, saveBm, visibleBm, type Bookmark } from "@/lib/bookmarks";
+import { autoMemOn, autoUpdateMemory, useAutoMemStatus } from "@/lib/automem";
 import { t } from "@/lib/i18n";
 
 // Aspetto del testo (solo su questo dispositivo)
@@ -30,6 +31,7 @@ export default function Lettore() {
   const [note, setNote] = useState("");
   const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean }>({ tick: 0 });
   const articleRef = useRef<HTMLElement>(null);
+  const autoMem = useAutoMemStatus();
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id");
@@ -64,7 +66,8 @@ export default function Lettore() {
   function go(next: number, to?: { y?: number; find?: boolean }) {
     if (!work || next < 1 || next > work.chapters.length) return;
     if (next > maxRead + 1 && !window.confirm(t("Stai saltando avanti al capitolo {next}.\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {next}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nVuoi continuare?", { next }))) return;
-    setN(next); setProgress(work.id, next);
+    const forward = next > n, wid = work.id;
+    setN(next); setProgress(wid, next).then(() => { if (forward && autoMemOn()) autoUpdateMemory(wid, next - 1); });
     setMaxRead(Math.max(maxRead, next));
     if (!to?.find) setHl("");
     setJump((j) => ({ tick: j.tick + 1, ...to }));
@@ -160,6 +163,11 @@ export default function Lettore() {
         </section>
       )}
 
+      {(autoMem.running || autoMem.error) && (
+        <p role="status" className="mx-auto mt-3 max-w-[68ch] text-xs text-on-surface-variant">
+          {autoMem.running ? t("Aggiorno la memoria in background...") : t("Aggiornamento automatico della memoria sospeso: {e} Puoi usare il pulsante in Memoria.", { e: autoMem.error })}
+        </p>
+      )}
       {n < maxRead && (
         <div className="banner mx-auto mt-4 flex max-w-[68ch] items-center justify-between gap-3 text-sm">
           <span className="flex items-center gap-2"><Icon name="shield" className="h-4 w-4 shrink-0" />{t("Stai rileggendo: l'AI conosce il libro fino al capitolo {n}.", { n: maxRead })}</span>
