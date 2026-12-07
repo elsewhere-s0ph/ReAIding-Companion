@@ -28,7 +28,7 @@ There is no backend: the app is a static site, your library lives in your browse
 - **Spoiler Shield**: retrieval is filtered by chapter *before* anything reaches the model.
 - **Local-first library**: EPUB and MOBI import, covers, reading position and bookmarks, stored in IndexedDB.
 - **Built-in reader**: themes and font settings, search within the chapters you have read, bookmarks.
-- **Bring your own AI (BYOK)**: Anthropic, OpenAI, Google Gemini, or any OpenAI-compatible endpoint (custom base URL). Keys stay on your device.
+- **Bring your own AI (BYOK)**: Anthropic, OpenAI, Google Gemini, Groq, or any OpenAI-compatible endpoint (custom base URL). Keys stay on your device.
 - **On-device AI**: run a small model in the browser with WebGPU (WebLLM), no key and no network after download.
 - **Chat with history** and a **story memory** (characters, places, objects, mysteries, events).
 - **Italian and English** UI; the AI answers in the language of your question.
@@ -48,7 +48,7 @@ There is no backend: the app is a static site, your library lives in your browse
 
 | Mode | Providers / models | Notes |
 |---|---|---|
-| Cloud (BYOK) | Anthropic, OpenAI, Google Gemini, OpenAI-compatible | You enter your own key; browser CORS support depends on the provider |
+| Cloud (BYOK) | Anthropic, OpenAI, Google Gemini, Groq, OpenAI-compatible | You enter your own key; browser CORS support depends on the provider |
 | On-device | Llama 3.2 1B, Qwen3 1.7B, Llama 3.2 3B, Qwen3 4B (via WebLLM) | Needs WebGPU and enough memory; one-time download |
 
 ## Privacy
@@ -133,7 +133,7 @@ Non c'è un backend: l'app è un sito statico, la libreria resta nel tuo browser
 - **Spoiler Shield**: il recupero dei passaggi è filtrato per capitolo *prima* che qualcosa arrivi al modello.
 - **Libreria locale**: importazione EPUB e MOBI, copertine, punto di lettura e segnalibri, salvati in IndexedDB.
 - **Lettore integrato**: temi e impostazioni del testo, ricerca nei capitoli letti, segnalibri.
-- **Porta la tua AI (BYOK)**: Anthropic, OpenAI, Google Gemini o qualsiasi endpoint compatibile OpenAI (base URL personalizzato). Le chiavi restano sul tuo dispositivo.
+- **Porta la tua AI (BYOK)**: Anthropic, OpenAI, Google Gemini, Groq o qualsiasi endpoint compatibile OpenAI (base URL personalizzato). Le chiavi restano sul tuo dispositivo.
 - **AI sul dispositivo**: un modello piccolo nel browser con WebGPU (WebLLM), senza chiave e senza rete dopo il download.
 - **Chat con cronologia** e **memoria della storia** (personaggi, luoghi, oggetti, misteri, eventi).
 - Interfaccia in **italiano e inglese**; l'AI risponde nella lingua della tua domanda.
@@ -153,7 +153,7 @@ Non c'è un backend: l'app è un sito statico, la libreria resta nel tuo browser
 
 | Modalità | Provider / modelli | Note |
 |---|---|---|
-| Cloud (BYOK) | Anthropic, OpenAI, Google Gemini, compatibile OpenAI | Inserisci la tua chiave; il CORS dal browser dipende dal provider |
+| Cloud (BYOK) | Anthropic, OpenAI, Google Gemini, Groq, compatibile OpenAI | Inserisci la tua chiave; il CORS dal browser dipende dal provider |
 | Sul dispositivo | Llama 3.2 1B, Qwen3 1.7B, Llama 3.2 3B, Qwen3 4B (tramite WebLLM) | Servono WebGPU e memoria sufficiente; download una tantum |
 
 ## Privacy
