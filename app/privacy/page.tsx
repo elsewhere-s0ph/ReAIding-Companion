@@ -34,7 +34,7 @@ function PrivacyIt() {
 
         <section className="card">
           <h2 className="text-lg font-bold">Cosa va al provider AI</h2>
-          <p className="mt-2">Quando fai una domanda, crei la memoria o chiedi un riassunto, l'app invia al provider che hai scelto (Anthropic, OpenAI, Google Gemini o un servizio compatibile) la tua domanda, brevi passaggi del libro fino al capitolo che hai letto e le ultime battute della chat. L'invio parte dal tuo dispositivo con la tua chiave, senza passare da noi. Da quel momento valgono le regole e l'informativa del provider: leggile sul suo sito, perché possono prevedere conservazione dei dati o uso per migliorare i servizi. I costi, se ci sono, sono tra te e il provider.</p>
+          <p className="mt-2">Quando fai una domanda, crei la memoria o chiedi un riassunto, l'app invia al provider che hai scelto (Anthropic, OpenAI, Google Gemini, Groq o un servizio compatibile) la tua domanda, brevi passaggi del libro fino al capitolo che hai letto e le ultime battute della chat. L'invio parte dal tuo dispositivo con la tua chiave, senza passare da noi. Da quel momento valgono le regole e l'informativa del provider: leggile sul suo sito, perché possono prevedere conservazione dei dati o uso per migliorare i servizi. I costi, se ci sono, sono tra te e il provider.</p>
         </section>
 
         <section className="card">
@@ -101,7 +101,7 @@ function PrivacyEn() {
 
         <section className="card">
           <h2 className="text-lg font-bold">What goes to the AI provider</h2>
-          <p className="mt-2">When you ask a question, build the memory or ask for a summary, the app sends the provider you chose (Anthropic, OpenAI, Google Gemini or a compatible service) your question, short passages of the book up to the chapter you have read, and the latest messages of the chat. The request leaves your device with your key, without going through us. From then on the provider's rules and privacy notice apply: read them on its website, because they may provide for data retention or use to improve services. Costs, if any, are between you and the provider.</p>
+          <p className="mt-2">When you ask a question, build the memory or ask for a summary, the app sends the provider you chose (Anthropic, OpenAI, Google Gemini, Groq or a compatible service) your question, short passages of the book up to the chapter you have read, and the latest messages of the chat. The request leaves your device with your key, without going through us. From then on the provider's rules and privacy notice apply: read them on its website, because they may provide for data retention or use to improve services. Costs, if any, are between you and the provider.</p>
         </section>
 
         <section className="card">
