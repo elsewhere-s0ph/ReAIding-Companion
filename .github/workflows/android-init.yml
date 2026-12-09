@@ -72,6 +72,8 @@ jobs:
                           <action android:name="android.intent.action.VIEW" />
                           <category android:name="android.intent.category.DEFAULT" />
                           <data android:mimeType="application/epub+zip" />
+                          <data android:mimeType="application/x-mobipocket-ebook" />
+                          <data android:mimeType="application/vnd.amazon.ebook" />
                       </intent-filter>
 
                       <!-- Ricevi un EPUB in condivisione da altre app -->
@@ -80,6 +82,8 @@ jobs:
                           <action android:name="android.intent.action.SEND_MULTIPLE" />
                           <category android:name="android.intent.category.DEFAULT" />
                           <data android:mimeType="application/epub+zip" />
+                          <data android:mimeType="application/x-mobipocket-ebook" />
+                          <data android:mimeType="application/vnd.amazon.ebook" />
                       </intent-filter>
                   </activity>
 
