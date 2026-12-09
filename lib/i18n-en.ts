@@ -356,4 +356,6 @@ export const EN: Record<string, string> = {
   "Quando passi al capitolo successivo, l'app analizza in background i capitoli che hai finito (fino a 3 per volta). Usa richieste e token del tuo provider: con un piano gratuito può esaurire la quota giornaliera. Se qualcosa va storto si ferma da sola; resta sempre il pulsante in Memoria.": "When you move to the next chapter, the app analyzes the chapters you have finished in the background (up to 3 at a time). It uses your provider's requests and tokens: on a free plan it can use up the daily quota. If something goes wrong it stops by itself; the button in Memory is always there.",
   "Aggiorno la memoria in background...": "Updating the memory in the background...",
   "Aggiornamento automatico della memoria sospeso: {e} Puoi usare il pulsante in Memoria.": "Automatic memory update paused: {e} You can use the button in Memory.",
+  "Il provider non ha risposto entro {s} secondi.": "The provider did not answer within {s} seconds.",
+  "Contatto il provider...": "Contacting the provider...",
 };

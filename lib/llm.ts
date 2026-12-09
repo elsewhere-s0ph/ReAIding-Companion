@@ -3,12 +3,12 @@ import { localChat } from "./localllm";
 import { t } from "@/lib/i18n";
 
 // Chiamata diretta dal browser al provider scelto dall'utente, con la sua chiave.
-export type ErrKind = "nokey" | "auth" | "quota" | "model" | "network" | "other";
+export type ErrKind = "nokey" | "auth" | "quota" | "model" | "network" | "timeout" | "other";
 export class AiError extends Error {
   constructor(public kind: ErrKind, message: string) { super(message); }
 }
 export type ChatMsg = { role: "user" | "assistant"; content: string };
-export type ChatOpts = { system: string; messages: ChatMsg[]; maxTokens: number; temperature?: number; cheap?: boolean };
+export type ChatOpts = { system: string; messages: ChatMsg[]; maxTokens: number; temperature?: number; cheap?: boolean; timeoutMs?: number };
 
 // Le API richiedono che si parta da un messaggio dell'utente e che i ruoli si alternino
 function normalize(msgs: ChatMsg[]): ChatMsg[] {
@@ -26,7 +26,7 @@ function normalize(msgs: ChatMsg[]): ChatMsg[] {
 const GROQ_BASE = "https://api.groq.com/openai/v1";
 const groqReasoning = (model: string) => /gpt-oss/i.test(model);
 const reasoning = (model: string) => /^(o\d|gpt-5)/i.test(model);
-const thinking = (model: string) => /gemini-(2\.5|3)/i.test(model);
+const thinking = (model: string) => /gemini-(2\.5|[3-9])/i.test(model);
 
 async function readBody(r: Response): Promise<any> { try { return await r.json(); } catch { return {}; } }
 function providerMessage(d: any): string {
@@ -41,11 +41,20 @@ function httpError(status: number, d: any): AiError {
   if (status === 404) return new AiError("model", t("Modello non trovato: controlla il nome nelle Opzioni (o lascia il campo vuoto per la scelta automatica)") + tail);
   return new AiError("other", t("Errore del provider ({n})", { n: status }) + tail);
 }
-async function post(url: string, headers: Record<string, string>, body: unknown): Promise<any> {
+const TIMEOUT_MS = 60000;
+// fetch con tempo massimo: senza, una richiesta rimasta appesa bloccherebbe l'app per sempre
+async function fetchT(url: string, init: RequestInit, ms: number): Promise<Response> {
+  const ac = new AbortController(); const id = setTimeout(() => ac.abort(), ms);
+  try { return await fetch(url, { ...init, signal: ac.signal }); }
+  catch (e: any) { if (ac.signal.aborted) throw new AiError("timeout", t("Il provider non ha risposto entro {s} secondi.", { s: Math.round(ms / 1000) })); throw e; }
+  finally { clearTimeout(id); }
+}
+async function post(url: string, headers: Record<string, string>, body: unknown, ms = TIMEOUT_MS): Promise<any> {
   let r: Response;
   try {
-    r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
-  } catch {
+    r = await fetchT(url, { method: "POST", headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) }, ms);
+  } catch (e) {
+    if (e instanceof AiError) throw e;
     throw new AiError("network", t("Non riesco a raggiungere il provider: controlla la connessione. Se succede sempre, il provider potrebbe non accettare chiamate dirette dal browser."));
   }
   const d = await readBody(r);
@@ -56,6 +65,10 @@ async function post(url: string, headers: Record<string, string>, body: unknown)
 type Active = ReturnType<typeof activeProfile>;
 
 async function callProvider(a: Active, model: string, o: ChatOpts): Promise<string> {
+  try { return await callProviderRaw(a, model, o); }
+  catch (e) { if (e instanceof AiError && (e.kind === "timeout" || e.kind === "other")) e.message += ` [${model}]`; throw e; }
+}
+async function callProviderRaw(a: Active, model: string, o: ChatOpts): Promise<string> {
   const p: Provider = a.provider;
   const msgs = normalize(o.messages);
   if (!msgs.length) throw new AiError("other", t("Nessun messaggio da inviare."));
@@ -65,7 +78,7 @@ async function callProvider(a: Active, model: string, o: ChatOpts): Promise<stri
   if (p === "anthropic") {
     const d = await post("https://api.anthropic.com/v1/messages", {
       "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true",
-    }, { model, max_tokens: o.maxTokens, system: o.system, messages: msgs, temperature: o.temperature ?? 0.2 });
+    }, { model, max_tokens: o.maxTokens, system: o.system, messages: msgs, temperature: o.temperature ?? 0.2 }, o.timeoutMs);
     text = (d.content || []).map((b: any) => (b?.type === "text" ? b.text : "")).join("");
     inT = d.usage?.input_tokens; outT = d.usage?.output_tokens;
   } else if (p === "gemini") {
@@ -73,7 +86,7 @@ async function callProvider(a: Active, model: string, o: ChatOpts): Promise<stri
       systemInstruction: { parts: [{ text: o.system }] },
       contents: msgs.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
       generationConfig: { temperature: o.temperature ?? 0.2, maxOutputTokens: thinking(model) ? o.maxTokens * 4 : o.maxTokens },
-    });
+    }, o.timeoutMs);
     text = (d.candidates?.[0]?.content?.parts || []).map((x: any) => x?.text || "").join("");
     if (!text && d.promptFeedback?.blockReason) throw new AiError("other", t("Il provider ha bloccato la richiesta per i suoi filtri di sicurezza."));
     inT = d.usageMetadata?.promptTokenCount; outT = d.usageMetadata?.candidatesTokenCount;
@@ -90,7 +103,7 @@ async function callProvider(a: Active, model: string, o: ChatOpts): Promise<stri
     } else {
       body.max_tokens = o.maxTokens; body.temperature = o.temperature ?? 0.2;
     }
-    const d = await post(`${base}/chat/completions`, key ? { Authorization: `Bearer ${key}` } : {}, body);
+    const d = await post(`${base}/chat/completions`, key ? { Authorization: `Bearer ${key}` } : {}, body, o.timeoutMs);
     const c = d.choices?.[0]?.message?.content;
     text = typeof c === "string" ? c : Array.isArray(c) ? c.map((x: any) => x?.text || "").join("") : "";
     inT = d.usage?.prompt_tokens; outT = d.usage?.completion_tokens;
@@ -117,7 +130,13 @@ export async function chat(o: ChatOpts): Promise<string> {
     const picked = await resolveModels(a.provider, a.apiKey, a.baseUrl, force);
     const model = o.cheap ? picked.cheap : picked.main;
     try { return await callProvider(a, model, o); }
-    catch (e) { if (!(e instanceof AiError && e.kind === "model") || force) throw e; }
+    catch (e) {
+      // modello principale lento o in errore: provo una volta quello piccolo
+      if (e instanceof AiError && (e.kind === "timeout" || e.kind === "other") && picked.cheap && picked.cheap !== model) {
+        try { return await callProvider(a, picked.cheap, o); } catch { throw e; }
+      }
+      if (!(e instanceof AiError && e.kind === "model") || force) throw e;
+    }
   }
   throw new AiError("model", t("Non sono riuscito a scegliere un modello."));
 }
@@ -126,11 +145,12 @@ export async function chat(o: ChatOpts): Promise<string> {
 export async function listModels(provider: Provider, apiKey: string, baseUrl: string): Promise<string[]> {
   const key = apiKey.trim();
   let r: Response;
+  const LT = 20000;
   try {
-    if (provider === "anthropic") r = await fetch("https://api.anthropic.com/v1/models?limit=100", { headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" } });
-    else if (provider === "gemini") r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", { headers: { "x-goog-api-key": key } });
-    else r = await fetch(`${provider === "openai" ? "https://api.openai.com/v1" : provider === "groq" ? GROQ_BASE : baseUrl.trim().replace(/\/+$/, "")}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {} });
-  } catch { throw new AiError("network", t("Non riesco a raggiungere il provider.")); }
+    if (provider === "anthropic") r = await fetchT("https://api.anthropic.com/v1/models?limit=100", { headers: { "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" } }, LT);
+    else if (provider === "gemini") r = await fetchT("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100", { headers: { "x-goog-api-key": key } }, LT);
+    else r = await fetchT(`${provider === "openai" ? "https://api.openai.com/v1" : provider === "groq" ? GROQ_BASE : baseUrl.trim().replace(/\/+$/, "")}/models`, { headers: key ? { Authorization: `Bearer ${key}` } : {} }, LT);
+  } catch (e) { if (e instanceof AiError) throw e; throw new AiError("network", t("Non riesco a raggiungere il provider.")); }
   const d = await readBody(r);
   if (!r.ok) throw httpError(r.status, d);
   let ids: string[] = [];
@@ -165,7 +185,9 @@ export function pickModels(provider: Provider, ids: string[]): { main: string; c
     cheap = best(ids, (i) => /^gpt-\d.*mini/.test(i), /(audio|image|search|realtime|transcribe|tts|codex)/) || best(ids, (i) => /^gpt-\d.*nano/.test(i), /(audio|image|search|realtime|transcribe|tts)/);
   } else if (provider === "gemini") {
     const bad = /(image|tts|live|audio|embedding|robotics|computer|thinking|vision|learnlm|gemma|nano|banana|customtools|deep-research|aqa)/;
-    main = best(ids, (i) => /^gemini-[\d.]+-flash(-preview.*)?$/.test(i) || /^gemini-[\d.]+-flash-\d+$/.test(i), bad) || best(ids, (i) => /^gemini-[\d.]+-pro/.test(i), bad);
+    // preferisco i modelli stabili: quelli "preview" hanno limiti più bassi e spesso sono lenti o sovraccarichi
+    const stable = (i: string) => /^gemini-[\d.]+-flash$/.test(i) || /^gemini-[\d.]+-flash-\d+$/.test(i);
+    main = best(ids, stable, bad) || best(ids, (i) => /^gemini-[\d.]+-flash(-preview.*)?$/.test(i), bad) || best(ids, (i) => /^gemini-[\d.]+-pro/.test(i), bad);
     cheap = best(ids, (i) => /flash-lite/.test(i), bad);
   } else if (provider === "groq") {
     // Elenco di Groq: preferisco i modelli grandi di uso generale; il più piccolo per la memoria
