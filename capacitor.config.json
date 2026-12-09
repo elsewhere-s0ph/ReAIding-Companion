@@ -1,0 +1,13 @@
+{
+  "appId": "studio.littleelsewhere.reaidingcompanion",
+  "appName": "ReAIding Companion",
+  "webDir": "out",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "backgroundColor": "#F6F8FA"
+}

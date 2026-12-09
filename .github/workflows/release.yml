@@ -1,0 +1,118 @@
+name: release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da rebuildare (es. v1.0.1)"
+        type: string
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      # Dal tag (codice congelato) se scattata dalla pubblicazione della release,
+      # da HEAD se manuale (rebuild col codice attuale di main).
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+      - name: Accetta le licenze SDK
+        run: |
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          CT="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          [ -x "$CT" ] || CT=$(ls -1 "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          yes 2>/dev/null | "$CT" --sdk_root="$SDK" --licenses >/dev/null 2>&1 || true
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/**/build.gradle', 'android/**/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-
+      - name: Verifica che android/ esista
+        run: |
+          if [ ! -d android ]; then
+            echo "::error::android/ non esiste: lancia prima il workflow android-init."
+            exit 1
+          fi
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: npm run build
+      - run: npx cap sync android
+      - run: node scripts/gen-android-icons.mjs
+      - name: Deriva la versione dal tag
+        env:
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
+        run: |
+          [ -n "$TAG" ] || { echo "::error::tag mancante"; exit 1; }
+          V=${TAG#v}
+          echo "APP_VERSION_NAME=$V" >> "$GITHUB_ENV"
+          IFS='.' read -r MA MI PA <<< "$V"
+          echo "APP_VERSION_CODE=$((MA * 10000 + MI * 100 + PA))" >> "$GITHUB_ENV"
+          echo "RELEASE_TAG=$TAG" >> "$GITHUB_ENV"
+      - name: Ricostruisci il keystore
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          set -u
+          CLEAN=$(printf '%s' "$KS_B64" | tr -d '[:space:]')
+          printf '%s' "$CLEAN" | base64 -d > android/release.keystore
+          chmod 600 android/release.keystore
+          OPENED=""
+          for T in PKCS12 JKS JCEKS; do
+            if keytool -list -keystore android/release.keystore -storetype "$T" -storepass "$KS_PASS" >/dev/null 2>/tmp/kterr; then
+              OPENED="$T"; break
+            fi
+          done
+          [ -n "$OPENED" ] || { echo "::error::keystore non apribile"; head -8 /tmp/kterr; exit 1; }
+          ALIAS=$(keytool -list -keystore android/release.keystore -storetype "$OPENED" -storepass "$KS_PASS" 2>/dev/null \
+            | grep -i 'PrivateKeyEntry' | head -1 | awk -F',' '{print $1}' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')
+          [ -n "$ALIAS" ] || { echo "::error::nessuna PrivateKeyEntry nel keystore"; exit 1; }
+          echo "KS_PATH=$GITHUB_WORKSPACE/android/release.keystore" >> "$GITHUB_ENV"
+          echo "KS_STORE_PASSWORD=$KS_PASS" >> "$GITHUB_ENV"
+          echo "KS_KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "KS_KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
+          echo "Keystore pronto · alias $ALIAS · tipo $OPENED"
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+      - name: Prepara i pacchetti
+        run: |
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk out/ReAIdingCompanion.apk
+          (cd out && sha256sum ReAIdingCompanion.apk > SHA256SUMS.txt)
+      - name: Gate · verifica APK
+        run: node scripts/verify-apk.mjs out/ReAIdingCompanion.apk
+      - name: Rimuovi il keystore dal workspace
+        if: always()
+        run: shred -u android/release.keystore 2>/dev/null || rm -f android/release.keystore
+      - name: Allega l'APK alla release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.release.tag_name || inputs.tag }}
+          files: |
+            out/ReAIdingCompanion.apk
+            out/SHA256SUMS.txt

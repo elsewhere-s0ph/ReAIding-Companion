@@ -1,0 +1,39 @@
+name: checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      # --ignore-scripts: le dipendenze native (sharp) risolvono il binario dalle
+      # optionalDependencies, il postinstall non serve alla build web.
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: npm run build
+      - run: node scripts/check.mjs
+      - name: Individua Chrome
+        run: echo "CHROME_PATH=$(command -v google-chrome-stable || command -v google-chrome)" >> "$GITHUB_ENV"
+      - run: npx --yes @lhci/cli@0.14.x autorun --config=lighthouserc.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lighthouse-pwa
+          path: .lighthouseci
+          retention-days: 14
+          if-no-files-found: ignore

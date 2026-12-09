@@ -1,0 +1,711 @@
+name: android-init
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-init
+  cancel-in-progress: false
+
+jobs:
+  init:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: npm run build
+      - name: Genera il progetto nativo (solo se manca)
+        run: |
+          if [ ! -d android ]; then
+            CI=true npx cap add android
+          else
+            echo "android/ esiste già: aggiorno solo i file personalizzati."
+          fi
+      - name: File nativi personalizzati
+        run: |
+          mkdir -p android/app/src/main/java/studio/littleelsewhere/reaidingcompanion
+          mkdir -p android/app/src/main/res/xml
+
+          cat > android/app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <!-- Self-update via APK (sideload). Non serve se l'app finisce sul Play Store. -->
+              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher_round"
+                  android:label="@string/app_name"
+                  android:supportsRtl="true"
+                  android:theme="@style/AppTheme.NoActionBar">
+
+                  <activity
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
+                      android:name=".MainActivity"
+                      android:label="@string/app_name"
+                      android:launchMode="singleTask"
+                      android:exported="true"
+                      android:theme="@style/AppTheme.NoActionBar">
+
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+
+                      <!-- Apri un EPUB da gestori file e "Apri con" -->
+                      <intent-filter>
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="application/epub+zip" />
+                      </intent-filter>
+
+                      <!-- Ricevi un EPUB in condivisione da altre app -->
+                      <intent-filter>
+                          <action android:name="android.intent.action.SEND" />
+                          <action android:name="android.intent.action.SEND_MULTIPLE" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <data android:mimeType="application/epub+zip" />
+                      </intent-filter>
+                  </activity>
+
+                  <!-- FileProvider: serve al self-update per installare l'APK scaricato -->
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.fileprovider"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/file_paths" />
+                  </provider>
+              </application>
+          </manifest>
+          EOF
+
+          cat > android/app/src/main/res/xml/file_paths.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <external-files-path name="download" path="Download/" />
+              <files-path name="files" path="." />
+              <cache-path name="cache" path="." />
+              <external-path name="external" path="." />
+          </paths>
+          EOF
+
+          cat > android/app/src/main/res/drawable/ic_stat_update.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#FFFFFFFF"
+                  android:pathData="M11,4 L13,4 L13,12.2 L16.6,8.6 L18,10 L12,16 L6,10 L7.4,8.6 L11,12.2 Z M5,18 L19,18 L19,20 L5,20 Z" />
+          </vector>
+          EOF
+
+          cat > android/app/src/main/java/studio/littleelsewhere/reaidingcompanion/MainActivity.java <<'EOF'
+          package studio.littleelsewhere.reaidingcompanion;
+
+          import android.content.Intent;
+          import android.os.Bundle;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+
+            // Intent di avvio (apertura EPUB o condivisione a freddo), letto dal
+            // plugin ShareReceiver al load() e poi azzerato.
+            public static Intent launchIntent;
+
+            @Override
+            public void onCreate(Bundle savedInstanceState) {
+              launchIntent = getIntent();
+              registerPlugin(ShareReceiverPlugin.class);
+              registerPlugin(SelfUpdatePlugin.class);
+              super.onCreate(savedInstanceState);
+              handleUpdateIntent(getIntent());
+            }
+
+            @Override
+            public void onNewIntent(Intent intent) {
+              super.onNewIntent(intent);
+              handleUpdateIntent(intent);
+            }
+
+            // La notifica di aggiornamento apre l'app con l'extra co_open_update:
+            // il flag resta in SharedPreferences finché il JS non lo consuma.
+            private void handleUpdateIntent(Intent i) {
+              if (i != null && i.getBooleanExtra("co_open_update", false)) {
+                getSharedPreferences("reaidingcompanion_update", MODE_PRIVATE)
+                  .edit().putBoolean("open_update", true).apply();
+              }
+            }
+          }
+          EOF
+
+          cat > android/app/src/main/java/studio/littleelsewhere/reaidingcompanion/ShareReceiverPlugin.java <<'EOF'
+          package studio.littleelsewhere.reaidingcompanion;
+
+          import android.content.ContentResolver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.provider.OpenableColumns;
+          import android.util.Base64;
+
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          import java.io.ByteArrayOutputStream;
+          import java.io.InputStream;
+          import java.util.ArrayList;
+
+          @CapacitorPlugin(name = "ShareReceiver")
+          public class ShareReceiverPlugin extends Plugin {
+
+            private JSObject pending;
+
+            @Override
+            public void load() {
+              // Avvio a freddo da condivisione o apertura EPUB: l'intent è quello di onCreate.
+              Intent launch = MainActivity.launchIntent;
+              MainActivity.launchIntent = null;
+              if (launch != null) handleIntent(launch);
+            }
+
+            @Override
+            protected void handleOnNewIntent(Intent intent) {
+              super.handleOnNewIntent(intent);
+              if (intent != null) handleIntent(intent);
+            }
+
+            private void handleIntent(Intent intent) {
+              String action = intent.getAction();
+              if (Intent.ACTION_SEND.equals(action)) {
+                Uri uri = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (uri != null) pending = readUri(uri, "send");
+              } else if (Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+                ArrayList<Uri> uris = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (uris != null && !uris.isEmpty()) pending = readUri(uris.get(0), "send");
+              } else if (Intent.ACTION_VIEW.equals(action)) {
+                Uri uri = intent.getData();
+                if (uri != null) {
+                  JSObject o = new JSObject();
+                  o.put("kind", "view");
+                  o.put("uri", uri.toString());
+                  pending = o;
+                }
+              }
+            }
+
+            // Il JS chiama takePendingShare() all'avvio e dopo ogni resume:
+            // risposta { none: true }, oppure { kind: "send", name, type, base64 },
+            // oppure { kind: "view", uri }.
+            @PluginMethod
+            public void takePendingShare(PluginCall call) {
+              JSObject out = new JSObject();
+              if (pending == null) {
+                out.put("none", true);
+              } else {
+                out = pending;
+                pending = null;
+              }
+              call.resolve(out);
+            }
+
+            private JSObject readUri(Uri uri, String kind) {
+              try {
+                Context ctx = getContext();
+                ContentResolver cr = ctx.getContentResolver();
+                String name = "libro.epub";
+                String type = cr.getType(uri);
+                if (type == null || type.isEmpty()) type = "application/epub+zip";
+                Cursor c = null;
+                try {
+                  c = cr.query(uri, null, null, null, null);
+                  if (c != null && c.moveToFirst()) {
+                    int i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                    if (i >= 0 && c.getString(i) != null) name = c.getString(i);
+                  }
+                } finally {
+                  if (c != null) c.close();
+                }
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                InputStream in = null;
+                try {
+                  in = cr.openInputStream(uri);
+                  byte[] buf = new byte[16384];
+                  int n;
+                  while ((n = in.read(buf)) > 0) bos.write(buf, 0, n);
+                } finally {
+                  if (in != null) in.close();
+                }
+                JSObject o = new JSObject();
+                o.put("kind", kind);
+                o.put("name", name);
+                o.put("type", type);
+                o.put("base64", Base64.encodeToString(bos.toByteArray(), Base64.NO_WRAP));
+                return o;
+              } catch (Exception e) {
+                return null;
+              }
+            }
+          }
+          EOF
+
+          cat > android/app/src/main/java/studio/littleelsewhere/reaidingcompanion/UpdateCheckWorker.java <<'EOF'
+          package studio.littleelsewhere.reaidingcompanion;
+
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.os.Build;
+
+          import androidx.annotation.NonNull;
+          import androidx.core.app.NotificationCompat;
+          import androidx.work.Worker;
+          import androidx.work.WorkerParameters;
+
+          import java.net.HttpURLConnection;
+          import java.net.URL;
+
+          // Ogni 12 ore legge il tag dell'ultima release dal REDIRECT di
+          // github.com/elsewhere-s0ph/ReAIding-Companion/releases/latest (niente API GitHub,
+          // niente rate limit) e, se più recente, manda una notifica.
+          public class UpdateCheckWorker extends Worker {
+
+            private static final String RELEASES_LATEST = "https://github.com/elsewhere-s0ph/ReAIding-Companion/releases/latest";
+            private static final String CHANNEL = "reaidingcompanion_update";
+
+            public UpdateCheckWorker(@NonNull Context context, @NonNull WorkerParameters params) {
+              super(context, params);
+            }
+
+            @NonNull
+            @Override
+            public Result doWork() {
+              try {
+                String tag = latestTag();
+                if (tag != null && isNewer(tag, currentVersion())) notifyUpdate(tag);
+              } catch (Exception ignored) {
+                // Offline o GitHub irraggiungibile: si riprova al prossimo giro.
+              }
+              return Result.success();
+            }
+
+            private String latestTag() throws Exception {
+              HttpURLConnection c = (HttpURLConnection) new URL(RELEASES_LATEST).openConnection();
+              c.setInstanceFollowRedirects(false);
+              c.setConnectTimeout(10000);
+              c.setReadTimeout(10000);
+              int code = c.getResponseCode();
+              if (code < 300 || code >= 400) return null;
+              String loc = c.getHeaderField("Location");
+              if (loc == null) return null;
+              int i = loc.lastIndexOf("/tag/");
+              return i >= 0 ? loc.substring(i + 5) : null;
+            }
+
+            private String currentVersion() {
+              try {
+                return getApplicationContext().getPackageManager()
+                  .getPackageInfo(getApplicationContext().getPackageName(), 0).versionName;
+              } catch (PackageManager.NameNotFoundException e) {
+                return "0.0.0";
+              }
+            }
+
+            static boolean isNewer(String tag, String current) {
+              String[] a = tag.replaceFirst("^v", "").split("\\.");
+              String[] b = current.split("\\.");
+              for (int i = 0; i < 3; i++) {
+                int x = i < a.length ? parseInt(a[i]) : 0;
+                int y = i < b.length ? parseInt(b[i]) : 0;
+                if (x != y) return x > y;
+              }
+              return false;
+            }
+
+            private static int parseInt(String s) {
+              try { return Integer.parseInt(s.trim()); } catch (Exception e) { return 0; }
+            }
+
+            private void notifyUpdate(String tag) {
+              Context ctx = getApplicationContext();
+              NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+              if (nm == null) return;
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel ch = new NotificationChannel(CHANNEL,
+                  "Aggiornamenti di ReAIding Companion", NotificationManager.IMPORTANCE_LOW);
+                nm.createNotificationChannel(ch);
+              }
+              Intent intent = new Intent(ctx, MainActivity.class);
+              intent.putExtra("co_open_update", true);
+              intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+              PendingIntent pi = PendingIntent.getActivity(ctx, 1, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+              NotificationCompat.Builder b = new NotificationCompat.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_stat_update)
+                .setContentTitle("ReAIding Companion " + tag + " è disponibile")
+                .setContentText("Apri l'app per scaricare e installare l'aggiornamento.")
+                .setAutoCancel(true)
+                .setContentIntent(pi);
+              nm.notify(1001, b.build());
+            }
+          }
+          EOF
+
+          cat > android/app/src/main/java/studio/littleelsewhere/reaidingcompanion/SelfUpdatePlugin.java <<'EOF'
+          package studio.littleelsewhere.reaidingcompanion;
+
+          import android.app.Activity;
+          import android.app.DownloadManager;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageInfo;
+          import android.database.Cursor;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Environment;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.provider.Settings;
+
+          import androidx.core.content.FileProvider;
+          import androidx.work.Constraints;
+          import androidx.work.ExistingPeriodicWorkPolicy;
+          import androidx.work.NetworkType;
+          import androidx.work.PeriodicWorkRequest;
+          import androidx.work.WorkManager;
+
+          import com.getcapacitor.JSObject;
+          import com.getcapacitor.Plugin;
+          import com.getcapacitor.PluginCall;
+          import com.getcapacitor.PluginMethod;
+          import com.getcapacitor.annotation.CapacitorPlugin;
+
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.security.MessageDigest;
+          import java.util.concurrent.TimeUnit;
+
+          // Plugin "SelfUpdate": il JS può leggere la versione installata, schedulare i
+          // controlli periodici e scaricare + installare l'APK dell'ultima release,
+          // con verifica SHA-256 prima di lanciare l'installer.
+          @CapacitorPlugin(name = "SelfUpdate")
+          public class SelfUpdatePlugin extends Plugin {
+
+            private Handler poller;
+
+            @PluginMethod
+            public void getInstalledVersion(PluginCall call) {
+              JSObject o = new JSObject();
+              try {
+                PackageInfo pi = getContext().getPackageManager()
+                  .getPackageInfo(getContext().getPackageName(), 0);
+                o.put("version", pi.versionName);
+                o.put("versionCode", pi.versionCode);
+              } catch (Exception e) {
+                o.put("version", "0.0.0");
+                o.put("versionCode", 0);
+              }
+              call.resolve(o);
+            }
+
+            @PluginMethod
+            public void canInstall(PluginCall call) {
+              // canRequestPackageInstalls() sta su PackageManager, non su Context (API 26+)
+              boolean ok = Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                || getContext().getPackageManager().canRequestPackageInstalls();
+              JSObject o = new JSObject();
+              o.put("can", ok);
+              call.resolve(o);
+            }
+
+            @PluginMethod
+            public void openInstallSettings(PluginCall call) {
+              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                  Uri.parse("package:" + getContext().getPackageName()));
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(i);
+              }
+              call.resolve();
+            }
+
+            // Notifiche (API 33+): Activity.requestPermissions è puro Android, non
+            // dipende dalle firme di Capacitor che cambiano tra versioni.
+            @PluginMethod
+            public void requestNotificationPermission(PluginCall call) {
+              if (Build.VERSION.SDK_INT >= 33) {
+                Activity activity = getBridge() != null ? getBridge().getActivity() : null;
+                if (activity != null) {
+                  activity.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1002);
+                }
+              }
+              call.resolve();
+            }
+
+            @PluginMethod
+            public void scheduleBackgroundChecks(PluginCall call) {
+              try {
+                Constraints c = new Constraints.Builder()
+                  .setRequiredNetworkType(NetworkType.CONNECTED).build();
+                PeriodicWorkRequest req = new PeriodicWorkRequest.Builder(
+                  UpdateCheckWorker.class, 12, TimeUnit.HOURS).setConstraints(c).build();
+                WorkManager.getInstance(getContext()).enqueueUniquePeriodicWork(
+                  "reaidingcompanion_update_check", ExistingPeriodicWorkPolicy.KEEP, req);
+                call.resolve();
+              } catch (Exception e) {
+                call.reject("schedulazione non riuscita: " + e.getMessage());
+              }
+            }
+
+            @PluginMethod
+            public void consumeOpenUpdateFlag(PluginCall call) {
+              android.content.SharedPreferences prefs =
+                getContext().getSharedPreferences("reaidingcompanion_update", Context.MODE_PRIVATE);
+              boolean open = prefs.getBoolean("open_update", false);
+              if (open) prefs.edit().remove("open_update").apply();
+              JSObject o = new JSObject();
+              o.put("open", open);
+              call.resolve(o);
+            }
+
+            // downloadAndInstall({ url, sha256 }): scarica con DownloadManager, mostra il
+            // progresso ("progress"), verifica lo SHA-256 e lancia l'installer.
+            @PluginMethod
+            public void downloadAndInstall(PluginCall call) {
+              String url = call.getString("url");
+              String sha = call.getString("sha256");
+              if (url == null || url.isEmpty()) {
+                call.reject("url mancante");
+                return;
+              }
+              try {
+                DownloadManager dm = (DownloadManager) getContext()
+                  .getSystemService(Context.DOWNLOAD_SERVICE);
+                File dir = getContext().getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                if (dir == null) dir = getContext().getFilesDir();
+                final File dest = new File(dir, "reaidingcompanion-update.apk");
+                if (dest.exists()) dest.delete();
+                DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                req.setTitle("Aggiornamento ReAIding Companion");
+                req.setDescription("Download dell'APK della nuova versione");
+                req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE);
+                req.setDestinationUri(Uri.fromFile(dest));
+                final long id = dm.enqueue(req);
+                state("downloading", "");
+                track(dm, id, dest, sha, call);
+              } catch (Exception e) {
+                call.reject("download non avviato: " + e.getMessage());
+              }
+            }
+
+            private void track(DownloadManager dm, final long id, final File dest,
+                               final String sha, final PluginCall call) {
+              stopPoller();
+              poller = new Handler(Looper.getMainLooper());
+              final int[] lastProgress = {-1};
+              poller.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                  Cursor c = null;
+                  try {
+                    c = dm.query(new DownloadManager.Query().setFilterById(id));
+                    if (c == null || !c.moveToFirst()) {
+                      if (poller != null) poller.postDelayed(this, 400);
+                      return;
+                    }
+                    int status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
+                    int downloaded = c.getInt(c.getColumnIndexOrThrow(
+                      DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                    int total = c.getInt(c.getColumnIndexOrThrow(
+                      DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                    if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                      stopPoller();
+                      try {
+                        verifyAndInstall(dest, sha, call);
+                      } catch (Exception e) {
+                        state("error", e.getMessage() == null ? "verifica non riuscita" : e.getMessage());
+                        call.reject("verifica SHA-256 non riuscita: " + e.getMessage());
+                      }
+                      return;
+                    }
+                    if (status == DownloadManager.STATUS_FAILED) {
+                      stopPoller();
+                      state("error", "download fallito");
+                      call.reject("download fallito");
+                      return;
+                    }
+                    int pct = total > 0 ? (int) (100L * downloaded / total) : 0;
+                    if (pct != lastProgress[0]) {
+                      lastProgress[0] = pct;
+                      JSObject p = new JSObject();
+                      p.put("progress", pct);
+                      notifyListeners("progress", p);
+                    }
+                    if (poller != null) poller.postDelayed(this, 400);
+                  } finally {
+                    if (c != null) c.close();
+                  }
+                }
+              }, 400);
+            }
+
+            private void verifyAndInstall(File dest, String expectedSha, PluginCall call) throws Exception {
+              if (expectedSha != null && !expectedSha.trim().isEmpty()) {
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                FileInputStream in = null;
+                try {
+                  in = new FileInputStream(dest);
+                  byte[] buf = new byte[32768];
+                  int n;
+                  while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+                } finally {
+                  if (in != null) in.close();
+                }
+                StringBuilder sb = new StringBuilder();
+                for (byte b : md.digest()) sb.append(String.format("%02x", b));
+                if (!sb.toString().equalsIgnoreCase(expectedSha.trim())) {
+                  dest.delete();
+                  throw new IllegalStateException("SHA-256 non corrisponde");
+                }
+              }
+              Uri uri = FileProvider.getUriForFile(getContext(),
+                getContext().getPackageName() + ".fileprovider", dest);
+              Intent i = new Intent(Intent.ACTION_VIEW);
+              i.setDataAndType(uri, "application/vnd.android.package-archive");
+              i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+              getContext().startActivity(i);
+              state("installing", "installer avviato");
+              call.resolve();
+            }
+
+            private void state(String s, String message) {
+              JSObject o = new JSObject();
+              o.put("state", s);
+              o.put("message", message == null ? "" : message);
+              notifyListeners("state", o);
+            }
+
+            private void stopPoller() {
+              if (poller != null) {
+                poller.removeCallbacksAndMessages(null);
+                poller = null;
+              }
+            }
+
+            @Override
+            protected void handleOnDestroy() {
+              stopPoller();
+              super.handleOnDestroy();
+            }
+          }
+          EOF
+
+          cat > android/app/build.gradle <<'EOF'
+          apply plugin: 'com.android.application'
+
+          // Versione guidata dall'ambiente: versionCode sempre crescente (github.run_number),
+          // versionName dal package.json (push) o dal tag (release).
+          def vc = Integer.parseInt(System.getenv("APP_VERSION_CODE") ?: "1")
+          def vn = System.getenv("APP_VERSION_NAME") ?: "1.0.0"
+
+          android {
+              namespace = "studio.littleelsewhere.reaidingcompanion"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "studio.littleelsewhere.reaidingcompanion"
+                  minSdk = 22
+                  targetSdk = 34
+                  versionCode = vc
+                  versionName = vn
+                  testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+                  aaptOptions {
+                      ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+                  }
+              }
+
+              signingConfigs {
+                  release {
+                      if (System.getenv("KS_PATH")) {
+                          storeFile = file(System.getenv("KS_PATH"))
+                          storePassword = System.getenv("KS_STORE_PASSWORD")
+                          keyAlias = System.getenv("KS_KEY_ALIAS")
+                          keyPassword = System.getenv("KS_KEY_PASSWORD")
+                      }
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled = false
+                      proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+                      if (System.getenv("KS_PATH")) {
+                          signingConfig = signingConfigs.release
+                      }
+                  }
+              }
+          }
+
+          repositories {
+              flatDir {
+                  dirs '../capacitor-cordova-android-plugins/src/main/libs', '../capacitor-cordova-android-plugins/src/main/jniLibs'
+              }
+          }
+
+          dependencies {
+              implementation fileTree(include: ['*.jar'], dir: 'libs')
+              implementation "androidx.appcompat:appcompat:1.6.1"
+              implementation "androidx.coordinatorlayout:coordinatorlayout:1.2.0"
+              implementation "androidx.core:core-splashscreen:1.0.1"
+              implementation "androidx.work:work-runtime:2.9.0"
+              implementation project(':capacitor-android')
+              implementation project(':capacitor-cordova-android-plugins')
+              testImplementation "junit:junit:4.13.2"
+              androidTestImplementation "androidx.test.ext:junit:1.1.5"
+              androidTestImplementation "androidx.test.espresso:espresso-core:3.5.1"
+          }
+
+          apply from: 'capacitor.build.gradle'
+          EOF
+
+          echo "File nativi scritti."
+      - run: npx cap sync android
+      - name: Commit e push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add android package.json capacitor.config.json .gitignore
+          if git diff --cached --quiet; then
+            echo "Nessuna modifica al progetto nativo."
+          else
+            git commit -m "chore(android): progetto nativo Capacitor per ReAIding Companion"
+            # Push sul branch da cui il workflow è stato lanciato, mai direttamente su main
+            git push origin HEAD:"${{ github.ref_name }}"
+          fi
