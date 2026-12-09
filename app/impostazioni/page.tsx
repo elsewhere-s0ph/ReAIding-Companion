@@ -39,7 +39,8 @@ export default function Impostazioni() {
   async function prova() {
     setBusy("test"); setMsg(null); persist(); forgetAutoModels();
     try {
-      const r = await chat({ system: "Reply with a single word.", messages: [{ role: "user", content: "Write: ready" }], maxTokens: 20 });
+      setMsg({ ok: true, text: t("Contatto il provider...") });
+      const r = await chat({ system: "Reply with a single word.", messages: [{ role: "user", content: "Write: ready" }], maxTokens: 20, timeoutMs: 25000 });
       const d = draft!;
       let which = "";
       if (provider !== "custom" && (!d.model.trim() || !d.cheapModel.trim())) {
