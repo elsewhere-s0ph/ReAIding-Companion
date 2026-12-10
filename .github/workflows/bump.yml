@@ -1,0 +1,211 @@
+name: bump
+
+on:
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: "Rebuilda l'APK sull'ultima release esistente (senza bump di versione)"
+        type: boolean
+        default: false
+      kind:
+        description: "Tipo di bump (ignorato se rebuild o versione manuale)"
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+      version:
+        description: "Versione manuale semver, maggiore della corrente (lascia vuoto per il bump automatico)"
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: bump
+  cancel-in-progress: false
+
+jobs:
+  rebuild:
+    if: ${{ inputs.rebuild }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Rebuilda l'ultima release col codice attuale
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          LAST=$(gh release list --limit 100 --json tagName,isDraft --jq '.[] | select(.isDraft == false) | .tagName' | sort -V | tail -1)
+          [ -n "$LAST" ] || { echo "::error::nessuna release pubblicata: fai prima un bump normale"; exit 1; }
+          echo "Rebuild di $LAST col codice corrente di main"
+          gh workflow run release.yml --ref main -f tag="$LAST"
+
+  bump:
+    if: ${{ !inputs.rebuild }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: "Calcola e scrivi la nuova versione (base: ultima release pubblicata)"
+        id: ver_out
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KIND: ${{ inputs.kind }}
+          MANUAL: ${{ inputs.version }}
+        run: |
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync, appendFileSync } from "node:fs";
+            import { execSync } from "node:child_process";
+            const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+            const manual = (process.env.MANUAL || "").trim();
+            const kind = process.env.KIND || "patch";
+            const cmp = (a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2];
+            const norm = (v) => {
+              const n = String(v).trim().replace(/^v/i, "").split(".").map((x) => parseInt(x, 10) || 0);
+              while (n.length < 3) n.push(0);
+              return n.slice(0, 3);
+            };
+            // La base e il massimo tra le RELEASE PUBBLICATE su GitHub: i tag
+            // orfani di bump annullati e package.json non devono contare
+            // (bug visto: tag v2.2.1 orfano bloccava il bump a 2.1.1).
+            let rels = [];
+            try {
+              rels = JSON.parse(execSync("gh release list --limit 100 --json tagName,isDraft", { encoding: "utf8" }));
+            } catch {}
+            const pub = rels
+              .filter((r) => !r.isDraft)
+              .map((r) => ({ name: String(r.tagName), v: norm(r.tagName) }))
+              .sort((a, b) => cmp(a.v, b.v));
+            const lastRel = pub.length ? pub[pub.length - 1] : null;
+            const baseParts = lastRel ? lastRel.v : norm(pkg.version);
+            const base = baseParts.join(".");
+            let next;
+            if (manual) {
+              if (!/^v?\d+(\.\d+){0,2}$/i.test(manual)) {
+                console.error("::error::versione manuale non valida: " + manual); process.exit(1);
+              }
+              const m = norm(manual);
+              if (cmp(m, baseParts) <= 0) {
+                console.error("::error::la versione manuale (" + m.join(".") + ") deve essere maggiore di " + base);
+                process.exit(1);
+              }
+              next = m.join(".");
+            } else if (kind === "major") {
+              next = (baseParts[0] + 1) + ".0.0";
+            } else if (kind === "minor") {
+              next = baseParts[0] + "." + (baseParts[1] + 1) + ".0";
+            } else {
+              next = baseParts[0] + "." + baseParts[1] + "." + (baseParts[2] + 1);
+            }
+            pkg.version = next;
+            writeFileSync("package.json", JSON.stringify(pkg, null, 2) + "\n");
+            appendFileSync(process.env.GITHUB_OUTPUT, "version=" + next + "\n");
+            appendFileSync(process.env.GITHUB_OUTPUT, "prev_tag=" + (lastRel ? lastRel.name : "") + "\n");
+            console.log("ultima release pubblicata: " + (lastRel ? lastRel.name : "nessuna") + " - package.json: " + next);
+            console.log("versione: " + base + " -> " + next);
+          '
+
+      - name: Changelog dai commit (bilingue, EN prima)
+        env:
+          VERSION: ${{ steps.ver_out.outputs.version }}
+          PREV_TAG: ${{ steps.ver_out.outputs.prev_tag }}
+        run: |
+          VERSION="${VERSION:-sconosciuta}"
+          export VERSION
+          export PREV_TAG
+          node --input-type=module -e '
+            import { writeFileSync } from "node:fs";
+            import { execSync } from "node:child_process";
+            const version = (process.env.VERSION || "").trim() || "sconosciuta";
+            let prev = (process.env.PREV_TAG || "").trim();
+            if (!prev) {
+              try { prev = execSync("git tag --sort=-v:refname | head -1", { encoding: "utf8" }).trim(); } catch {}
+            }
+            const range = prev ? prev + "..HEAD" : "HEAD";
+            let subjects = [];
+            try {
+              subjects = execSync("git log " + range + " --pretty=format:%s", { encoding: "utf8" })
+                .split("\n").map((s) => s.trim()).filter(Boolean);
+            } catch {}
+            const TYPES = ["feat", "fix", "perf", "docs", "chore", "ci", "refactor", "test", "build", "style"];
+            const parse = (s) => {
+              const c = s.indexOf(":");
+              if (c <= 0 || c > 40) return { type: "", subject: s };
+              let head = s.slice(0, c);
+              if (head.endsWith("!")) head = head.slice(0, -1);
+              const p = head.indexOf("(");
+              if (p >= 0) {
+                if (!head.endsWith(")")) return { type: "", subject: s };
+                head = head.slice(0, p);
+              }
+              if (!/^[a-z]+$/.test(head)) return { type: "", subject: s };
+              return { type: head.toLowerCase(), subject: s.slice(c + 1).trim() };
+            };
+            const parsed = subjects.map(parse)
+              .filter((x) => !(x.type === "chore" && /^release\b/i.test(x.subject)))
+              .filter((x) => !/^merge\b/i.test(x.subject));
+            const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+            const CATS = [
+              ["feat", "New features", "Nuove funzionalità"],
+              ["fix", "Fixes", "Correzioni"],
+              ["perf", "Performance", "Prestazioni"],
+              ["docs", "Documentation", "Documentazione"]
+            ];
+            const groups = CATS.map(([t, en, it]) => ({
+              en: en,
+              it: it,
+              items: parsed.filter((x) => x.type === t).map((x) => cap(x.subject))
+            }));
+            const rest = parsed.filter((x) => !CATS.some(([t]) => x.type === t)).map((x) => cap(x.subject));
+            if (rest.length) groups.push({ en: "Other changes", it: "Altre modifiche", items: rest });
+            let en = "";
+            let it = "";
+            for (const g of groups) {
+              if (!g.items.length) continue;
+              const bullets = g.items.map((x) => "- " + x).join("\n") + "\n\n";
+              en += "#### " + g.en + "\n\n" + bullets;
+              it += "#### " + g.it + "\n\n" + bullets;
+            }
+            if (!en) {
+              en = "- Maintenance and fixes\n\n";
+              it = "- Manutenzione e correzioni\n\n";
+            }
+            const body =
+              "> **Draft:** publish the release to start the build and attach `ReAIdingCompanion.apk` + `SHA256SUMS.txt`.\n" +
+              "> **Bozza:** pubblica la release per avviare la build e allegare `ReAIdingCompanion.apk` + `SHA256SUMS.txt`.\n\n" +
+              "## ReAIding Companion " + version + "\n\n" +
+              "### 🇬🇧 English\n\n" +
+              "<!-- I bullet arrivano dai messaggi di commit (in italiano): traduci o adatta la sezione EN prima di pubblicare. -->\n\n" +
+              en +
+              "### 🇮🇹 Italiano\n\n" +
+              it;
+            writeFileSync("release_body.md", body);
+            console.log("release_body.md scritto (" + parsed.length + " commit)");
+          '
+
+      - name: Commit, tag e push
+        env:
+          VERSION: ${{ steps.ver_out.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json
+          git commit -m "chore: release $VERSION"
+          git push origin HEAD:main
+          git tag "v$VERSION"
+          git push origin "v$VERSION"
+      - name: Release bozza
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver_out.outputs.version }}
+          name: ReAIding Companion v${{ steps.ver_out.outputs.version }}
+          draft: true
+          body_path: release_body.md
