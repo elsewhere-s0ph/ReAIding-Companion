@@ -51,7 +51,7 @@ async function callExtract(title: string, chapter: number, current: number, text
       const resp = await chat({
         system: EXTRACT_SYSTEM(title.slice(0, 120)),
         messages: [{ role: "user", content: `BRANO (capitolo ${chapter}):\n${text.slice(0, 7000)}` }],
-        maxTokens: 1400, temperature: 0.1, cheap,
+        maxTokens: 1400, temperature: 0.1, cheap, bulk: true,
       });
       const d = parseLoose(resp);
       if (d && typeof d === "object") return cleanExtracted(d) as Omit<ChapterMem, "n">;
@@ -86,7 +86,7 @@ export async function analyzeChapter(work: Work, n: number, current: number): Pr
   for (const p of pieces(ch.text)) {
     let res: Omit<ChapterMem, "n"> | null = null, err: unknown;
     for (let t = 0; t < 2 && !res; t++) {
-      try { res = await callExtract(work.title, n, current, p); } catch (e) { err = e; }
+      try { res = await callExtract(work.title, n, current, p); } catch (e) { err = e; if (e instanceof AiError && e.kind !== "other") break; }
     }
     if (!res) throw err instanceof Error ? err : new Error(t("Analisi non riuscita."));
     parts.push(res);

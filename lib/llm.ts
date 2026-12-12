@@ -1,14 +1,16 @@
 import { activeProfile, addUsage, hasKey, type Provider } from "./aiconfig";
 import { localChat } from "./localllm";
 import { t } from "@/lib/i18n";
+import { countdown } from "./ratewait";
 
 // Chiamata diretta dal browser al provider scelto dall'utente, con la sua chiave.
 export type ErrKind = "nokey" | "auth" | "quota" | "model" | "network" | "timeout" | "other";
 export class AiError extends Error {
-  constructor(public kind: ErrKind, message: string) { super(message); }
+  // retryAfter: secondi che il provider chiede di attendere; noWait: aspettare non serve (quota del giorno o credito finiti)
+  constructor(public kind: ErrKind, message: string, public retryAfter?: number, public noWait?: boolean) { super(message); }
 }
 export type ChatMsg = { role: "user" | "assistant"; content: string };
-export type ChatOpts = { system: string; messages: ChatMsg[]; maxTokens: number; temperature?: number; cheap?: boolean; timeoutMs?: number };
+export type ChatOpts = { system: string; messages: ChatMsg[]; maxTokens: number; temperature?: number; cheap?: boolean; timeoutMs?: number; bulk?: boolean };
 
 // Le API richiedono che si parta da un messaggio dell'utente e che i ruoli si alternino
 function normalize(msgs: ChatMsg[]): ChatMsg[] {
@@ -33,11 +35,26 @@ function providerMessage(d: any): string {
   const m = d?.error?.message ?? d?.message ?? d?.error ?? "";
   return (typeof m === "string" ? m : JSON.stringify(m)).slice(0, 220);
 }
-function httpError(status: number, d: any): AiError {
+// Secondi di attesa chiesti dal provider (Gemini: details.retryDelay "34s"; Groq/altri: "try again in 7.5s" o header Retry-After)
+function retrySeconds(d: any, header: string | null): number | undefined {
+  const det = (d?.error?.details || []).find((x: any) => typeof x?.retryDelay === "string");
+  if (det) { const m = /([\d.]+)s/.exec(det.retryDelay); if (m) return parseFloat(m[1]); }
+  const txt = providerMessage(d);
+  const m = /(?:in|after)\s+(?:(\d+)m)?\s*([\d.]+)s\b/i.exec(txt);
+  if (m) return (m[1] ? parseInt(m[1], 10) * 60 : 0) + parseFloat(m[2]);
+  const h = header ? parseFloat(header) : NaN;
+  return Number.isFinite(h) ? h : undefined;
+}
+function httpError(status: number, d: any, retryHeader: string | null = null): AiError {
   const detail = providerMessage(d);
   const tail = detail ? ` (${detail})` : "";
   if (status === 401 || status === 403) return new AiError("auth", t("Il provider ha rifiutato la chiave: controlla che sia giusta e attiva") + tail);
-  if (status === 429) return new AiError("quota", t("Limite o credito del provider esaurito, riprova più tardi") + tail);
+  if (status === 429) {
+    const raw = JSON.stringify(d || {}).slice(0, 3000);
+    if (/per ?day|PerDay|\bTPD\b|\bRPD\b|daily/i.test(raw)) return new AiError("quota", t("Quota giornaliera del provider esaurita. Quello che è già stato analizzato è salvato: riprova domani oppure usa un altro provider.") + tail, undefined, true);
+    if (/insufficient_quota|billing|credit/i.test(raw)) return new AiError("quota", t("Limite o credito del provider esaurito, riprova più tardi") + tail, undefined, true);
+    return new AiError("quota", t("Limite di richieste al minuto raggiunto.") + tail, retrySeconds(d, retryHeader));
+  }
   if (status === 404) return new AiError("model", t("Modello non trovato: controlla il nome nelle Opzioni (o lascia il campo vuoto per la scelta automatica)") + tail);
   return new AiError("other", t("Errore del provider ({n})", { n: status }) + tail);
 }
@@ -58,15 +75,38 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
     throw new AiError("network", t("Non riesco a raggiungere il provider: controlla la connessione. Se succede sempre, il provider potrebbe non accettare chiamate dirette dal browser."));
   }
   const d = await readBody(r);
-  if (!r.ok) throw httpError(r.status, d);
+  if (!r.ok) throw httpError(r.status, d, r.headers.get("retry-after"));
   return d;
 }
 
 type Active = ReturnType<typeof activeProfile>;
 
+// Pausa minima tra richieste ravvicinate (solo operazioni lunghe come la memoria): evita di toccare il limite al minuto dei piani gratuiti
+const GAP: Partial<Record<Provider, number>> = { gemini: 4500, groq: 2500 };
+const lastCall: Partial<Record<Provider, number>> = {};
+async function pace(p: Provider, bulk?: boolean) {
+  const gap = bulk ? GAP[p] : undefined;
+  if (gap) { const wait = (lastCall[p] || 0) + gap - Date.now(); if (wait > 0) await new Promise((r) => setTimeout(r, wait)); }
+  lastCall[p] = Date.now();
+}
+const MAX_WAIT_TRIES = 3, MAX_WAIT_SECS = 120;
+// Limite al minuto: aspetto quanto chiesto dal provider e riprovo da solo (con conto alla rovescia visibile)
+async function withWait<T>(fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try { return await fn(); }
+    catch (e) {
+      if (!(e instanceof AiError && e.kind === "quota" && !e.noWait)) throw e;
+      const secs = (e.retryAfter ?? 60) + 1;
+      if (i >= MAX_WAIT_TRIES || secs > MAX_WAIT_SECS) throw new AiError("quota", t("Il provider continua a rispondere \"troppe richieste\". Riprova tra qualche minuto: quello che è già stato analizzato è salvato."), undefined, true);
+      if (!(await countdown(secs))) throw e; // interrotto dall'utente
+    }
+  }
+}
 async function callProvider(a: Active, model: string, o: ChatOpts): Promise<string> {
-  try { return await callProviderRaw(a, model, o); }
-  catch (e) { if (e instanceof AiError && (e.kind === "timeout" || e.kind === "other")) e.message += ` [${model}]`; throw e; }
+  return withWait(async () => {
+    try { await pace(a.provider, o.bulk); return await callProviderRaw(a, model, o); }
+    catch (e) { if (e instanceof AiError && (e.kind === "timeout" || e.kind === "other")) e.message += ` [${model}]`; throw e; }
+  });
 }
 async function callProviderRaw(a: Active, model: string, o: ChatOpts): Promise<string> {
   const p: Provider = a.provider;
@@ -127,7 +167,7 @@ export async function chat(o: ChatOpts): Promise<string> {
   if (a.provider === "custom") throw new AiError("model", t("Scrivi il nome del modello nelle Opzioni."));
   // Automatico: scelgo dall'elenco reale del provider; se il modello è sparito, rileggo l'elenco e riprovo una volta
   for (const force of [false, true]) {
-    const picked = await resolveModels(a.provider, a.apiKey, a.baseUrl, force);
+    const picked = await withWait(() => resolveModels(a.provider, a.apiKey, a.baseUrl, force));
     const model = o.cheap ? picked.cheap : picked.main;
     try { return await callProvider(a, model, o); }
     catch (e) {
