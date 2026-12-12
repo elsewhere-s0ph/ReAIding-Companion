@@ -14,7 +14,7 @@ export function sampleSpread(chunks: Chunk[], current: number, max = 12): Chunk[
 }
 
 export async function askAI(
-  title: string, current: number, question: string, passages: Passage[], history: HistoryItem[] = [], notes: { chapter: number; text: string }[] = [],
+  title: string, current: number, question: string, passages: Passage[], history: HistoryItem[] = [], notes: { chapter: number; text: string }[] = [], summaries: { chapter: number; text: string }[] = [],
 ): Promise<string> {
   // Barriere lato app: niente passaggi, cronologia o appunti oltre il capitolo corrente
   const local = activeProfile().provider === "local";
@@ -22,6 +22,7 @@ export async function askAI(
   const safe = passages.filter((p) => p.chapter <= current).slice(0, lim.pass).sort((a, b) => a.chapter - b.chapter);
   const hist = history.filter((m) => m.chapter <= current);
   const safeNotes = notes.filter((n) => n.chapter <= current);
-  const { system, messages } = buildAsk(title, current, question, safe, hist, safeNotes, lim);
+  const safeSums = summaries.filter((n) => n.chapter <= current);
+  const { system, messages } = buildAsk(title, current, question, safe, hist, safeNotes, lim, safeSums);
   return chat({ system, messages, maxTokens: local ? 400 : 500, temperature: 0.2 });
 }

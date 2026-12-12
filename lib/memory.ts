@@ -10,14 +10,24 @@ import { t } from "@/lib/i18n";
 // si usano solo i capitoli <= capitolo corrente (anche se in passato ne hai letti di più).
 export type Entry = { nome: string; descrizione: string };
 export type ChapterMem = {
-  n: number; personaggi: Entry[]; luoghi: Entry[]; oggetti: Entry[]; eventi: string[]; misteri: string[];
+  n: number; personaggi: Entry[]; luoghi: Entry[]; oggetti: Entry[]; eventi: string[]; misteri: string[]; riassunto?: string;
 };
 export type MemStore = Record<number, ChapterMem>;
 
 const key = (id: string) => `mem_${id}`;
+const gkey = (id: string) => `memg_${id}`; // riassunti di gruppi di capitoli (cache)
+// Un capitolo va (ri)analizzato se manca la scheda o il riassunto (le schede vecchie non lo hanno)
+// Unione di due memorie: per ogni capitolo vince la scheda che ha il riassunto (a, se pari)
+export function mergeMem(a: MemStore, b: MemStore): MemStore {
+  const out: MemStore = { ...b };
+  for (const k of Object.keys(a)) { const n = Number(k); out[n] = b[n] && b[n].riassunto && !a[n].riassunto ? b[n] : a[n]; }
+  return out;
+}
+export const memSig = (m: MemStore) => Object.values(m || {}).map((c) => c.n + (c.riassunto ? "s" : "")).sort().join();
+export const needsWork = (mem: MemStore, n: number) => !mem[n] || !mem[n].riassunto;
 export async function loadMem(id: string): Promise<MemStore> { return ((await get(key(id))) as MemStore) || {}; }
 export async function saveMem(id: string, m: MemStore) { await set(key(id), m); }
-export async function clearMem(id: string) { await del(key(id)); }
+export async function clearMem(id: string) { await del(key(id)); await del(gkey(id)); }
 
 // Un capitolo lungo viene letto a pezzi (max 4, distribuiti lungo il capitolo) per limitare la quota usata
 const PIECE = 6000, MAX_PIECES = 4;
@@ -88,6 +98,7 @@ export async function analyzeChapter(work: Work, n: number, current: number): Pr
     oggetti: mergeEntries(parts.flatMap((p) => p.oggetti)),
     eventi: uniq(parts.flatMap((p) => p.eventi)).slice(0, 6),
     misteri: uniq(parts.flatMap((p) => p.misteri)).slice(0, 4),
+    riassunto: parts.map((p) => p.riassunto || "").filter(Boolean).join(" ").slice(0, 900),
   };
 }
 
@@ -96,7 +107,7 @@ export async function buildMemory(
   work: Work, current: number, onStatus: (s: string) => void, shouldStop: () => boolean,
 ): Promise<{ done: number; error?: string }> {
   const mem = await loadMem(work.id);
-  const todo = work.chapters.filter((c) => c.n <= current && !mem[c.n]).map((c) => c.n);
+  const todo = work.chapters.filter((c) => c.n <= current && needsWork(mem, c.n)).map((c) => c.n);
   let done = 0;
   for (const n of todo) {
     if (shouldStop()) break;
@@ -115,7 +126,7 @@ export async function buildMemory(
 export type Item = { nome: string; first: number; note: { n: number; testo: string }[] };
 export type Card = {
   personaggi: Item[]; luoghi: Item[]; oggetti: Item[];
-  eventi: { n: number; testo: string }[]; misteri: { n: number; testo: string }[];
+  eventi: { n: number; testo: string }[]; misteri: { n: number; testo: string }[]; riassunti: { n: number; testo: string }[];
   analizzati: number;
 };
 
@@ -142,6 +153,7 @@ export function buildCard(mem: MemStore, current: number): Card {
     oggetti: collect(mem, current, (c) => c.oggetti),
     eventi: vis.flatMap((c) => c.eventi.map((testo) => ({ n: c.n, testo }))),
     misteri: vis.flatMap((c) => c.misteri.map((testo) => ({ n: c.n, testo }))),
+    riassunti: vis.filter((c) => c.riassunto).map((c) => ({ n: c.n, testo: c.riassunto as string })),
     analizzati: vis.length,
   };
 }
@@ -168,4 +180,44 @@ export function notesFor(mem: MemStore, current: number, query: string, spread: 
   }
   const seen = new Set<string>();
   return notes.filter((n) => n.chapter <= current && !seen.has(n.text) && seen.add(n.text)).slice(0, 16);
+}
+
+// --- Riassunti dei capitoli per le domande "globali" (trama fin qui, evoluzione, temi...) ---
+// SPOILER SHIELD: solo capitoli <= current; un gruppo si crea solo se TUTTI i suoi capitoli sono <= current.
+const SUM_BUDGET = 14000, GROUP = 5;
+type Groups = Record<string, string>;
+
+export async function summariesFor(mem: MemStore, workId: string, current: number): Promise<Note[]> {
+  const vis = Object.values(mem).filter((c) => c.n <= current && c.riassunto).sort((a, b) => a.n - b.n);
+  let total = vis.reduce((a, c) => a + (c.riassunto as string).length, 0);
+  if (total <= SUM_BUDGET) return vis.map((c) => ({ chapter: c.n, text: c.riassunto as string }));
+  // Troppi: i gruppi di 5 capitoli più vecchi si condensano (con cache). Gli ultimi restano singoli.
+  let groups: Groups = ((await get(gkey(workId))) as Groups) || {};
+  const out: Note[] = [];
+  let i = 0;
+  while (i < vis.length) {
+    const g = vis.slice(i, i + GROUP);
+    if (g.length === GROUP && total > SUM_BUDGET) {
+      const k = `${g[0].n}-${g[GROUP - 1].n}`;
+      let txt = groups[k];
+      if (!txt) {
+        try {
+          txt = await chat({
+            system: "Condense these chapter summaries of a book into ONE summary of at most 130 words. Keep chronology, main characters and key facts. Use only what is written. Write in the same language as the summaries. Reply with the summary only.",
+            messages: [{ role: "user", content: g.map((c) => `Chapter ${c.n}: ${c.riassunto}`).join("\n") }],
+            maxTokens: 400, temperature: 0.1, cheap: true, timeoutMs: 30000,
+          });
+          txt = txt.trim().slice(0, 900);
+          if (txt) { groups = { ...groups, [k]: txt }; await set(gkey(workId), groups); }
+        } catch { txt = ""; }
+      }
+      if (txt) {
+        total -= g.reduce((a, c) => a + (c.riassunto as string).length, 0) - txt.length;
+        out.push({ chapter: g[GROUP - 1].n, text: `[chapters ${g[0].n}-${g[GROUP - 1].n}] ${txt}` });
+        i += GROUP; continue;
+      }
+    }
+    out.push({ chapter: vis[i].n, text: (vis[i].riassunto as string).slice(0, 450) }); i++;
+  }
+  return out;
 }

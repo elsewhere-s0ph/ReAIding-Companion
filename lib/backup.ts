@@ -1,7 +1,7 @@
 import { get, set } from "idb-keyval";
 import { getWork, listBooks, saveWork, setProgress, type Work } from "./library";
 import { loadChat, saveChat, type Msg } from "./chat";
-import { loadMem, saveMem, type MemStore } from "./memory";
+import { loadMem, mergeMem, saveMem, type MemStore } from "./memory";
 import { loadBm, mergeBm, saveBm, type Bookmark } from "./bookmarks";
 import { t } from "@/lib/i18n";
 
@@ -57,7 +57,7 @@ export async function importBackup(file: File): Promise<ImportResult> {
       const seen = new Set(mine.map((m) => `${m.ts}|${m.role}`));
       const extra = (Array.isArray(b.chat) ? b.chat : []).filter((m) => m && !seen.has(`${m.ts}|${m.role}`));
       if (extra.length) await saveChat(w.id, [...mine, ...extra].sort((a, z) => a.ts - z.ts));
-      if (b.mem && typeof b.mem === "object") await saveMem(w.id, { ...b.mem, ...(await loadMem(w.id)) });
+      if (b.mem && typeof b.mem === "object") await saveMem(w.id, mergeMem(await loadMem(w.id), b.mem));
       if (Array.isArray(b.bm) && b.bm.length) await saveBm(w.id, mergeBm(await loadBm(w.id), b.bm));
       res.updated++;
     } else {

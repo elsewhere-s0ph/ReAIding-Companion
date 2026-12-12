@@ -2,7 +2,7 @@ import { get, set } from "idb-keyval";
 import { deleteFile, getJson, listFiles, putJson, type RemoteFile } from "./drive";
 import { getDeleted, getWork, listBooks, removeWork, saveWork, setDeleted, setProgress, type BookMeta, type Work } from "./library";
 import { loadChat, saveChat, type Msg } from "./chat";
-import { loadMem, saveMem, type MemStore } from "./memory";
+import { loadMem, mergeMem, memSig, saveMem, type MemStore } from "./memory";
 import { loadBm, mergeBm, sameBm, saveBm, type Bookmark } from "./bookmarks";
 import { t } from "@/lib/i18n";
 
@@ -26,12 +26,12 @@ export function mergeState(a: BookState, b: BookState): BookState {
     .sort((x, y) => x.ts - y.ts).slice(-200);
   const current = Math.max(a.current || 1, b.current || 1);
   const maxRead = Math.max(a.maxRead || 0, b.maxRead || 0, current);
-  return { id: a.id, current, maxRead, chat, mem: { ...(b.mem || {}), ...(a.mem || {}) }, bm: mergeBm(a.bm, b.bm) };
+  return { id: a.id, current, maxRead, chat, mem: mergeMem(a.mem || {}, b.mem || {}), bm: mergeBm(a.bm, b.bm) };
 }
 export function sameState(a: BookState, b: BookState): boolean {
   return a.current === b.current && a.maxRead === b.maxRead
     && (a.chat || []).length === (b.chat || []).length && ((a.chat || []).at(-1)?.ts ?? 0) === ((b.chat || []).at(-1)?.ts ?? 0)
-    && Object.keys(a.mem || {}).sort().join() === Object.keys(b.mem || {}).sort().join()
+    && memSig(a.mem || {}) === memSig(b.mem || {})
     && sameBm(a.bm, b.bm);
 }
 

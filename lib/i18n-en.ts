@@ -358,4 +358,7 @@ export const EN: Record<string, string> = {
   "Aggiornamento automatico della memoria sospeso: {e} Puoi usare il pulsante in Memoria.": "Automatic memory update paused: {e} You can use the button in Memory.",
   "Il provider non ha risposto entro {s} secondi.": "The provider did not answer within {s} seconds.",
   "Contatto il provider...": "Contacting the provider...",
+  "Riassunti": "Summaries",
+  "Alcuni capitoli analizzati con una versione precedente non hanno ancora il riassunto: premi \"Aggiorna memoria\" per aggiungerlo.": "Some chapters analyzed with an earlier version have no summary yet: press \"Update memory\" to add it.",
+  "Nessun riassunto ancora: premi \"Aggiorna memoria\".": "No summaries yet: press \"Update memory\".",
 };

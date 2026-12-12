@@ -11,22 +11,27 @@ RULES:
 3. If the passages are not enough to answer, say so clearly, in the language of the question. For example in Italian: "Fino al punto in cui sei arrivato questo non è ancora stato spiegato"; in English: "Up to where you have read, this has not been explained yet". Then report only what the passages really say.
 4. LANGUAGE: always answer in the same language as the reader's QUESTION, even if the book or the passages are in another language. Be clear and conversational, in a few sentences. The more detail the passages contain, the more detailed the answer can be.
 5. There may be a previous conversation: it helps you understand what the question refers to (for example "he", "and then?"). For facts, use the passages provided and what was already said in the conversation.
-6. There may be NOTES FROM THE BOOK SHEET: summaries of chapters already read, created by an AI. Use them to complete the answer, but if they contradict the passages, the passages win.`;
+6. There may be NOTES FROM THE BOOK SHEET and CHAPTER SUMMARIES: short summaries of chapters already read, created by an AI. Use them to complete the answer (for questions about the whole story so far, they are your main source), but if they contradict the passages, the passages win.
+7. When you state a fact, cite the chapter in parentheses, like (ch. 3) or (chs. 2-4); in Italian write (cap. 3) or (capp. 2-4). Cite only chapters that appear in the passages, notes or summaries provided.`;
 
 // "lim": limiti più stretti per i modelli sul dispositivo (contesto di soli 4096 token)
-export type AskLimits = { pass: number; chars: number; total: number; notes: number; hist: number };
-export const DEFAULT_LIMITS: AskLimits = { pass: 14, chars: 1200, total: 14000, notes: 16, hist: 6 };
-export const LOCAL_LIMITS: AskLimits = { pass: 4, chars: 700, total: 2800, notes: 5, hist: 2 };
+export type AskLimits = { pass: number; chars: number; total: number; notes: number; hist: number; sum: number };
+export const DEFAULT_LIMITS: AskLimits = { pass: 14, chars: 1200, total: 14000, notes: 16, hist: 6, sum: 16000 };
+export const LOCAL_LIMITS: AskLimits = { pass: 4, chars: 700, total: 2800, notes: 5, hist: 2, sum: 0 };
 
-export function buildAsk(title: string, current: number, question: string, passages: Passage[], history: HistoryItem[], notes: Note[], lim: AskLimits = DEFAULT_LIMITS) {
+export function buildAsk(title: string, current: number, question: string, passages: Passage[], history: HistoryItem[], notes: Note[], lim: AskLimits = DEFAULT_LIMITS, summaries: Note[] = []) {
   // Barriere Spoiler Shield: nulla oltre il capitolo corrente
-  if (passages.some((p) => !(p.chapter <= current)) || history.some((m) => !(m.chapter <= current)) || notes.some((n) => !(n.chapter <= current))) {
+  if (passages.some((p) => !(p.chapter <= current)) || history.some((m) => !(m.chapter <= current)) || notes.some((n) => !(n.chapter <= current)) || summaries.some((n) => !(n.chapter <= current))) {
     throw new Error("Contenuto oltre il capitolo corrente: richiesta bloccata dallo Spoiler Shield.");
   }
   const q = question.slice(0, 500).trim();
   const pass = passages.slice(0, lim.pass);
   const nts = notes.slice(0, lim.notes);
-  const noteText = nts.length ? "NOTES FROM THE BOOK SHEET:\n" + nts.map((n) => `- (ch. ${n.chapter}) ${n.text.slice(0, 300)}`).join("\n") + "\n\n" : "";
+  // se i riassunti superano il limite, si tengono i più recenti (dal fondo)
+  let sumUsed = 0;
+  const sums = lim.sum > 0 ? [...summaries].reverse().filter((n) => (sumUsed += n.text.length) <= lim.sum).reverse() : [];
+  const sumText = sums.length ? "CHAPTER SUMMARIES (chapters already read):\n" + sums.map((n) => `- (ch. ${n.chapter}) ${n.text}`).join("\n") + "\n\n" : "";
+  const noteText = sumText + (nts.length ? "NOTES FROM THE BOOK SHEET:\n" + nts.map((n) => `- (ch. ${n.chapter}) ${n.text.slice(0, 300)}`).join("\n") + "\n\n" : "");
   let used = 0;
   const context = pass.map((p, i) => {
     const t = p.text.slice(0, lim.chars); used += t.length;
@@ -44,16 +49,17 @@ export function buildAsk(title: string, current: number, question: string, passa
 // --- Memoria narrativa ---
 export const EXTRACT_SYSTEM = (title: string) =>
   `Sei un assistente che prepara la scheda di un libro. Leggi il brano di "${title}" e rispondi SOLO con un oggetto JSON valido, senza testo prima o dopo, con questa forma (le chiavi JSON restano ESATTAMENTE in italiano; i testi dentro scrivili nella stessa lingua del brano):
-{"personaggi":[{"nome":"","descrizione":""}],"luoghi":[{"nome":"","descrizione":""}],"oggetti":[{"nome":"","descrizione":""}],"eventi":[""],"misteri":[""]}
+{"personaggi":[{"nome":"","descrizione":""}],"luoghi":[{"nome":"","descrizione":""}],"oggetti":[{"nome":"","descrizione":""}],"eventi":[""],"misteri":[""],"riassunto":""}
 REGOLE:
 1. Usa SOLO ciò che è scritto nel brano. Nessuna conoscenza esterna sul libro.
 2. "descrizione": una frase breve su cosa il brano dice di quel personaggio/luogo/oggetto.
 3. "eventi": i fatti principali accaduti nel brano (max 5, una frase ciascuno).
 4. "misteri": domande rimaste aperte o segreti emersi nel brano (max 3). Se non ce ne sono, lascia la lista vuota.
-5. Max 8 personaggi, 5 luoghi, 5 oggetti. Includi solo ciò che conta davvero. Liste vuote se non c'è nulla.`;
+5. Max 8 personaggi, 5 luoghi, 5 oggetti. Includi solo ciò che conta davvero. Liste vuote se non c'è nulla.
+6. "riassunto": 2-4 frasi (max 90 parole) che raccontano in ordine cosa accade in questo brano, solo fatti scritti nel brano, senza interpretazioni.`;
 
 type Entry = { nome: string; descrizione: string };
-export type Extracted = { personaggi: Entry[]; luoghi: Entry[]; oggetti: Entry[]; eventi: string[]; misteri: string[] };
+export type Extracted = { personaggi: Entry[]; luoghi: Entry[]; oggetti: Entry[]; eventi: string[]; misteri: string[]; riassunto: string };
 
 function cleanEntries(arr: any, max: number): Entry[] {
   return (Array.isArray(arr) ? arr : []).slice(0, max).map((x) => {
@@ -66,7 +72,7 @@ function cleanStrings(arr: any, max: number): string[] {
   return (Array.isArray(arr) ? arr : []).slice(0, max).map((x) => String(x || "").trim().slice(0, 300)).filter(Boolean);
 }
 export function cleanExtracted(d: any): Extracted {
-  return { personaggi: cleanEntries(d.personaggi, 8), luoghi: cleanEntries(d.luoghi, 5), oggetti: cleanEntries(d.oggetti, 5), eventi: cleanStrings(d.eventi, 5), misteri: cleanStrings(d.misteri, 3) };
+  return { personaggi: cleanEntries(d.personaggi, 8), luoghi: cleanEntries(d.luoghi, 5), oggetti: cleanEntries(d.oggetti, 5), eventi: cleanStrings(d.eventi, 5), misteri: cleanStrings(d.misteri, 3), riassunto: String(d.riassunto || "").trim().slice(0, 700) };
 }
 
 // Legge la risposta dell'AI: testo con ```json, oppure un JSON tagliato a metà (lo ripara)
