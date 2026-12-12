@@ -180,6 +180,11 @@ export default function Impostazioni() {
       </section>)}
 
       <section className="card mt-4">
+        <h2 className="text-lg font-bold">{t("Limiti dei piani gratuiti")}</h2>
+        <p className="mt-2 text-sm text-on-surface-variant">{t("I piani gratuiti dei provider hanno limiti di richieste al minuto e al giorno. Se compare \"limite di richieste raggiunto\", l'app aspetta e riprende da sola: non chiudere la pagina. Se è finita la quota del giorno, riprova più tardi o cambia provider: quello che è già stato analizzato resta salvato.")}</p>
+      </section>
+
+      <section className="card mt-4">
         <h2 className="text-lg font-bold">{t("Memoria automatica")}</h2>
         <label className="mt-3 flex items-start gap-3">
           <input type="checkbox" checked={autoMem} disabled={provider === "local"} onChange={(e) => { setAutoMem(e.target.checked); setAutoMemState(e.target.checked); }} className="mt-1 h-5 w-5 shrink-0 accent-primary" />
