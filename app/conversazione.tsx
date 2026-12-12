@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useAiReady } from "@/lib/aiconfig";
 import { AiChip, Icon, Loader } from "./ui";
 import { t } from "@/lib/i18n";
+import { useRateWait } from "@/lib/ratewait";
 
 // Conversazione con l'AI per un libro. La cronologia resta salvata sul dispositivo.
 // fill = occupa tutta l'altezza del contenitore (pagina chat); altrimenti i messaggi scorrono fino a maxHeight.
@@ -15,6 +16,7 @@ export default function Conversazione({ work, current, chunks, maxHeight = "40vh
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [q, setQ] = useState("");
   const [busy, setBusy] = useState(false);
+  const rateWait = useRateWait();
   const [err, setErr] = useState("");
   const end = useRef<HTMLDivElement>(null);
   const ready = useAiReady();
@@ -77,7 +79,7 @@ export default function Conversazione({ work, current, chunks, maxHeight = "40vh
               </div>
             </li>
           ))}
-          {busy && <li className="flex justify-start"><div className="rounded-[24px] rounded-bl-[8px] bg-surface-high px-4 py-3"><Loader label={t("Sto pensando...")} /></div></li>}
+          {busy && <li className="flex justify-start"><div className="rounded-[24px] rounded-bl-[8px] bg-surface-high px-4 py-3"><Loader label={rateWait > 0 ? t("Limite di richieste al minuto raggiunto: riprovo tra {s} s...", { s: rateWait }) : t("Sto pensando...")} /></div></li>}
         </ul>
         <div ref={end} />
       </div>
