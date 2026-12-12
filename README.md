@@ -30,7 +30,8 @@ There is no backend: the app is a static site, your library lives in your browse
 - **Built-in reader**: themes and font settings, search within the chapters you have read, bookmarks.
 - **Bring your own AI (BYOK)**: Anthropic, OpenAI, Google Gemini, Groq, or any OpenAI-compatible endpoint (custom base URL). Keys stay on your device.
 - **On-device AI**: run a small model in the browser with WebGPU (WebLLM), no key and no network after download.
-- **Chat with history** and a **story memory** (characters, places, objects, mysteries, events).
+- **Chat with history** and a **story memory** (characters, places, objects, mysteries, events) with a **short summary for every chapter**, so the AI can answer questions about the whole story read so far.
+- **Automatic memory** (optional, off by default): updates the memory in the background as you finish chapters.
 - **Italian and English** UI; the AI answers in the language of your question.
 - **Offline and installable**: service worker with precache and a user-controlled update prompt.
 - **File backup and restore** (JSON). Google Drive sync is implemented but currently disabled (*coming soon*).
@@ -42,7 +43,7 @@ There is no backend: the app is a static site, your library lives in your browse
 2. Passages are indexed locally: BM25 plus multilingual embeddings (`multilingual-e5-small`), merged with Reciprocal Rank Fusion.
 3. The reader's position (`maxRead`) is stored per book, separately from the chapter currently open.
 4. A single filter, `applyShield`, drops every passage after `maxRead` before prompt construction. `buildAsk` throws if it ever receives content beyond the current chapter.
-5. Only the filtered passages, your question and your own notes are sent to the model.
+5. Only the filtered passages, your question, your own notes and the summaries of chapters up to `maxRead` are sent to the model. `buildAsk` throws if a summary belongs to a chapter you have not reached.
 
 ## Supported AI
 
@@ -50,6 +51,8 @@ There is no backend: the app is a static site, your library lives in your browse
 |---|---|---|
 | Cloud (BYOK) | Anthropic, OpenAI, Google Gemini, Groq, OpenAI-compatible | You enter your own key; browser CORS support depends on the provider |
 | On-device | Llama 3.2 1B, Qwen3 1.7B, Llama 3.2 3B, Qwen3 4B (via WebLLM) | Needs WebGPU and enough memory; one-time download |
+
+Free provider plans have per-minute and per-day request limits. When the per-minute limit is hit, the app shows a countdown and resumes by itself; if the daily quota is used up it stops with a clear message, and everything already analysed stays saved.
 
 ## Privacy
 
@@ -135,7 +138,8 @@ Non c'è un backend: l'app è un sito statico, la libreria resta nel tuo browser
 - **Lettore integrato**: temi e impostazioni del testo, ricerca nei capitoli letti, segnalibri.
 - **Porta la tua AI (BYOK)**: Anthropic, OpenAI, Google Gemini, Groq o qualsiasi endpoint compatibile OpenAI (base URL personalizzato). Le chiavi restano sul tuo dispositivo.
 - **AI sul dispositivo**: un modello piccolo nel browser con WebGPU (WebLLM), senza chiave e senza rete dopo il download.
-- **Chat con cronologia** e **memoria della storia** (personaggi, luoghi, oggetti, misteri, eventi).
+- **Chat con cronologia** e **memoria della storia** (personaggi, luoghi, oggetti, misteri, eventi) con un **breve riassunto per ogni capitolo**, così l'AI può rispondere a domande sull'intera storia letta finora.
+- **Memoria automatica** (opzionale, spenta di default): aggiorna la memoria in background mentre finisci i capitoli.
 - Interfaccia in **italiano e inglese**; l'AI risponde nella lingua della tua domanda.
 - **Offline e installabile**: service worker con precache e aggiornamento deciso dall'utente.
 - **Backup e ripristino su file** (JSON). La sincronizzazione con Google Drive è implementata ma al momento disattivata (*in arrivo*).
@@ -147,7 +151,7 @@ Non c'è un backend: l'app è un sito statico, la libreria resta nel tuo browser
 2. I passaggi sono indicizzati in locale: BM25 più embedding multilingua (`multilingual-e5-small`), uniti con Reciprocal Rank Fusion.
 3. La posizione di lettura (`maxRead`) è salvata per ogni libro, separata dal capitolo aperto in quel momento.
 4. Un unico filtro, `applyShield`, scarta ogni passaggio oltre `maxRead` prima di costruire il prompt. `buildAsk` genera un errore se riceve contenuto oltre il capitolo corrente.
-5. Al modello arrivano solo i passaggi filtrati, la tua domanda e le tue note.
+5. Al modello arrivano solo i passaggi filtrati, la tua domanda, le tue note e i riassunti dei capitoli fino a `maxRead`. `buildAsk` genera un errore se un riassunto appartiene a un capitolo non ancora raggiunto.
 
 ## AI supportate
 
@@ -155,6 +159,8 @@ Non c'è un backend: l'app è un sito statico, la libreria resta nel tuo browser
 |---|---|---|
 | Cloud (BYOK) | Anthropic, OpenAI, Google Gemini, Groq, compatibile OpenAI | Inserisci la tua chiave; il CORS dal browser dipende dal provider |
 | Sul dispositivo | Llama 3.2 1B, Qwen3 1.7B, Llama 3.2 3B, Qwen3 4B (tramite WebLLM) | Servono WebGPU e memoria sufficiente; download una tantum |
+
+I piani gratuiti dei provider hanno limiti di richieste al minuto e al giorno. Se si raggiunge il limite al minuto, l'app mostra un conto alla rovescia e riprende da sola; se la quota del giorno è finita si ferma con un messaggio chiaro, e quanto già analizzato resta salvato.
 
 ## Privacy
 
