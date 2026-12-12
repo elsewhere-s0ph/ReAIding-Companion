@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { getWork, type Work } from "@/lib/library";
 import { Empty, Icon, TopBar, AiChip } from "../ui";
-import { buildCard, buildMemory, clearMem, loadMem, type Card, type Item, type MemStore } from "@/lib/memory";
+import { buildCard, buildMemory, clearMem, loadMem, needsWork, type Card, type Item, type MemStore } from "@/lib/memory";
 import { t } from "@/lib/i18n";
 
-type Tab = "personaggi" | "luoghi" | "oggetti" | "misteri" | "eventi";
+type Tab = "riassunti" | "personaggi" | "luoghi" | "oggetti" | "misteri" | "eventi";
 const TABS: { id: Tab; label: string }[] = [
-  { id: "personaggi", label: "Personaggi" }, { id: "luoghi", label: "Luoghi" }, { id: "oggetti", label: "Oggetti" },
+  { id: "riassunti", label: "Riassunti" }, { id: "personaggi", label: "Personaggi" }, { id: "luoghi", label: "Luoghi" }, { id: "oggetti", label: "Oggetti" },
   { id: "misteri", label: "Misteri" }, { id: "eventi", label: "Eventi" },
 ]; // le etichette si traducono al momento di mostrarle
 
@@ -16,7 +16,7 @@ export default function Memoria() {
   const [work, setWork] = useState<Work | null>(null);
   const [state, setState] = useState<"loading" | "missing" | "ok">("loading");
   const [mem, setMem] = useState<MemStore>({});
-  const [tab, setTab] = useState<Tab>("personaggi");
+  const [tab, setTab] = useState<Tab>("riassunti");
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
@@ -40,7 +40,8 @@ export default function Memoria() {
 
   const current = work.maxRead; // limite Spoiler Shield: fin dove hai letto
   const card: Card = buildCard(mem, current); // SOLO capitoli <= capitolo corrente
-  const missing = work.chapters.filter((c) => c.n <= current && !mem[c.n]).length;
+  const missing = work.chapters.filter((c) => c.n <= current && needsWork(mem, c.n)).length;
+  const oldCards = work.chapters.filter((c) => c.n <= current && mem[c.n] && !mem[c.n].riassunto).length;
 
   async function aggiorna() {
     if (!work) return;
@@ -110,6 +111,12 @@ export default function Memoria() {
         <p className="mt-4 text-sm text-on-surface-variant">{t("Nessun capitolo analizzato. Premi \"Aggiorna memoria\" per costruire la scheda dai capitoli che hai letto.")}</p>
       ) : (
         <>
+          {tab === "riassunti" && (
+            <>
+              {oldCards > 0 && <p className="mt-3 text-xs text-on-surface-variant">{t("Alcuni capitoli analizzati con una versione precedente non hanno ancora il riassunto: premi \"Aggiorna memoria\" per aggiungerlo.")}</p>}
+              {lineList(card.riassunti, t("Nessun riassunto ancora: premi \"Aggiorna memoria\"."))}
+            </>
+          )}
           {tab === "personaggi" && list(card.personaggi, t("Nessun personaggio trovato finora."))}
           {tab === "luoghi" && list(card.luoghi, t("Nessun luogo trovato finora."))}
           {tab === "oggetti" && list(card.oggetti, t("Nessun oggetto importante trovato finora."))}
