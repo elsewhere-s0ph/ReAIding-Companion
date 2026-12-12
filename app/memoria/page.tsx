@@ -5,6 +5,7 @@ import { getWork, type Work } from "@/lib/library";
 import { Empty, Icon, TopBar, AiChip } from "../ui";
 import { buildCard, buildMemory, clearMem, loadMem, needsWork, type Card, type Item, type MemStore } from "@/lib/memory";
 import { t } from "@/lib/i18n";
+import { cancelWait, useRateWait } from "@/lib/ratewait";
 
 type Tab = "riassunti" | "personaggi" | "luoghi" | "oggetti" | "misteri" | "eventi";
 const TABS: { id: Tab; label: string }[] = [
@@ -21,6 +22,7 @@ export default function Memoria() {
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const stop = useRef(false);
+  const wait = useRateWait();
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id");
@@ -48,7 +50,7 @@ export default function Memoria() {
     stop.current = false; setBusy(true); setError(""); setStatus("");
     const r = await buildMemory(work, current, setStatus, () => stop.current);
     setMem(await loadMem(work.id));
-    if (r.error) setError(r.error + " " + t("I capitoli già analizzati sono stati salvati: puoi riprovare più tardi."));
+    if (r.error && !stop.current) setError(r.error + " " + t("I capitoli già analizzati sono stati salvati: puoi riprovare più tardi."));
     setStatus(stop.current ? t("Interrotto. Quello fatto è salvato.") : r.error ? "" : t("Fatto: {n} capitoli analizzati.", { n: r.done }));
     setBusy(false);
   }
@@ -93,10 +95,11 @@ export default function Memoria() {
             <Icon name="spark" className="h-5 w-5" />{missing === 0 ? t("Memoria aggiornata") : t(missing === 1 ? "Aggiorna memoria ({n} capitolo)" : "Aggiorna memoria ({n} capitoli)", { n: missing })}
           </button>
         ) : (
-          <button onClick={() => { stop.current = true; }} className="btn btn-outlined w-full">{t("Ferma")}</button>
+          <button onClick={() => { stop.current = true; cancelWait(); }} className="btn btn-outlined w-full">{t("Ferma")}</button>
         )}
         {busy && <div className="progress" aria-hidden><span className="animate-pulse" style={{ width: "100%" }} /></div>}
         <AiChip />
+        {wait > 0 && busy && <p role="status" className="banner text-sm">{t("Limite di richieste al minuto raggiunto: riprendo da solo tra {s} s. Non chiudere la pagina.", { s: wait })}</p>}
         {status && <p role="status" className="text-sm text-on-surface-variant">{status}</p>}
         {error && <p role="alert" className="banner-error">{error}</p>}
       </div>
