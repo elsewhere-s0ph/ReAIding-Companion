@@ -6,6 +6,7 @@ import { chunkWork } from "@/lib/rag";
 import Conversazione from "../conversazione";
 import { Empty, Icon, TopBar } from "../ui";
 import { loadBm, markDeleted, newBm, saveBm, visibleBm, type Bookmark } from "@/lib/bookmarks";
+import { useRateWait } from "@/lib/ratewait";
 import { autoMemOn, autoUpdateMemory, useAutoMemStatus } from "@/lib/automem";
 import { t } from "@/lib/i18n";
 
@@ -32,6 +33,7 @@ export default function Lettore() {
   const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean }>({ tick: 0 });
   const articleRef = useRef<HTMLElement>(null);
   const autoMem = useAutoMemStatus();
+  const rateWait = useRateWait();
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id");
@@ -165,7 +167,7 @@ export default function Lettore() {
 
       {(autoMem.running || autoMem.error) && (
         <p role="status" className="mx-auto mt-3 max-w-[68ch] text-xs text-on-surface-variant">
-          {autoMem.running ? t("Aggiorno la memoria in background...") : t("Aggiornamento automatico della memoria sospeso: {e} Puoi usare il pulsante in Memoria.", { e: autoMem.error })}
+          {autoMem.running ? (rateWait > 0 ? t("Limite di richieste al minuto raggiunto: riprendo tra {s} s.", { s: rateWait }) : t("Aggiorno la memoria in background...")) : t("Aggiornamento automatico della memoria sospeso: {e} Puoi usare il pulsante in Memoria.", { e: autoMem.error })}
         </p>
       )}
       {n < maxRead && (
