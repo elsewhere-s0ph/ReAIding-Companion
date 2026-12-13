@@ -4,6 +4,7 @@ import { APP_VERSION } from "@/lib/legal";
 import { chooseLang, getLang, getLangPref, t } from "@/lib/i18n";
 import { getThemePref, setThemePref, type ThemePref } from "@/lib/theme";
 import { exportSettings, importSettings } from "@/lib/settingsbackup";
+import { saveFile } from "@/lib/savefile";
 import { faqEn, faqIt } from "./faq";
 
 // Due accordion della home: Domande frequenti e Info e aggiornamenti (versione, lingua, tema, aggiornamenti, backup impostazioni).
@@ -81,11 +82,13 @@ function InfoBody() {
 
   async function controlla() { setChk("busy"); setChk(await checkUpdate()); }
   async function aggiornaOra() { const reg = await navigator.serviceWorker.getRegistration(); reg?.waiting?.postMessage({ type: "SKIP_WAITING" }); }
-  function scarica() {
-    const url = URL.createObjectURL(exportSettings());
-    const a = document.createElement("a"); a.href = url; a.download = "reaiding-impostazioni.json"; document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    setMsg({ ok: true, text: t("File salvato. Non contiene le chiavi API.") });
+  async function scarica() {
+    try {
+      await saveFile("reaiding-impostazioni.json", exportSettings());
+      setMsg({ ok: true, text: t("File salvato. Non contiene le chiavi API.") });
+    } catch (e: any) {
+      setMsg({ ok: false, text: e?.message || t("Non sono riuscito a salvare il file.") });
+    }
   }
   async function importa(f?: File | null) {
     if (!f) return;

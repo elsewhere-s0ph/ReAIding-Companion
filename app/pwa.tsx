@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { t } from "@/lib/i18n";
+import { installDownloadsBridge } from "@/lib/savefile";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -10,6 +11,7 @@ export function RegisterSW() {
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
 
   useEffect(() => {
+    installDownloadsBridge(); // ponte nativo per i salvataggi (app Android); sul web non fa nulla
     if (!("serviceWorker" in navigator)) return;
     let reloading = false;
     const hadController = !!navigator.serviceWorker.controller;

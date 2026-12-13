@@ -7,6 +7,7 @@ import { driveConfigured, getToken, signOut } from "@/lib/drive";
 import { lastSync, syncAll } from "@/lib/sync";
 import { DRIVE_SYNC_ENABLED } from "@/lib/legal";
 import { backupName, importBackup, makeBackup } from "@/lib/backup";
+import { saveFile } from "@/lib/savefile";
 import { numLocale, t } from "@/lib/i18n";
 
 export default function Backup() {
@@ -48,11 +49,9 @@ export default function Backup() {
     try {
       const blob = await makeBackup(sel);
       const name = backupName();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 60000);
-      setMsg({ ok: true, text: t("File \"{name}\" scaricato nella cartella Download.", { name }) });
+      // Nell'app Android apre il selettore di sistema (plugin Downloads); nel browser il normale download
+      const nativo = await saveFile(name, blob);
+      setMsg({ ok: true, text: nativo ? t("File \"{name}\" salvato.", { name }) : t("File \"{name}\" scaricato nella cartella Download.", { name }) });
     } catch (e: any) {
       setMsg({ ok: false, text: e?.message || t("Non sono riuscito a creare il backup.") });
     } finally { setBusy(false); }

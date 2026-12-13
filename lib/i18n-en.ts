@@ -420,4 +420,8 @@ export const EN: Record<string, string> = {
   "Riassunti": "Summaries",
   "Alcuni capitoli analizzati con una versione precedente non hanno ancora il riassunto: premi \"Aggiorna memoria\" per aggiungerlo.": "Some chapters analyzed with an earlier version have no summary yet: press \"Update memory\" to add it.",
   "Nessun riassunto ancora: premi \"Aggiorna memoria\".": "No summaries yet: press \"Update memory\".",
+  "Salvataggio annullato.": "Save cancelled.",
+  "File \"{name}\" salvato.": "File \"{name}\" saved.",
+  "Non sono riuscito a salvare il file.": "I could not save the file.",
+  "Questo dispositivo non supporta WebGPU, necessario per l'AI sul dispositivo.": "This device does not support WebGPU, which the on-device AI needs.",
 };

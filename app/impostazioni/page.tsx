@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { PAID, PROVIDERS, clearDown, clearKeys, isDown, loadConfig, maybePaid, profileOf, saveConfig, usable, useUsage, type AiConfig, type Profile, type Provider } from "@/lib/aiconfig";
 import { chat, forgetAutoModels, listModels, pickModels, resolveModels } from "@/lib/llm";
+import { localSupport } from "@/lib/localllm";
 import { Icon, TopBar } from "../ui";
 import Locale from "./locale";
 import { autoMemOn, setAutoMem } from "@/lib/automem";
@@ -20,8 +21,10 @@ export default function Impostazioni() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const usage = useUsage();
   const [autoMem, setAutoMemState] = useState(false);
+  const [gpu, setGpu] = useState<boolean | null>(null); // WebGPU disponibile? (null = controllo in corso)
 
   useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setAutoMemState(autoMemOn()); }, []);
+  useEffect(() => { localSupport().then((s) => setGpu(s.webgpu)); }, []);
   if (!cfg || !draft) return <main><TopBar title={t("Impostazioni")} /></main>;
 
   const provider = cfg.provider;
@@ -113,7 +116,15 @@ export default function Impostazioni() {
       <section className="card mt-4">
         <h2 className="text-lg font-bold">{t("1. Scegli il provider")}</h2>
         <div className="-mx-1 mt-3 flex flex-wrap gap-2 px-1" role="tablist">
-          {PROVIDERS.map((p) => <button key={p.id} role="tab" aria-selected={provider === p.id} onClick={() => pick(p.id)} className="chip">{t(p.label)}</button>)}
+          {PROVIDERS.map((p) => {
+            // L'AI sul dispositivo richiede WebGPU: se manca, l'opzione non si offre
+            // (resta solo spenta se "local" è già il provider attivo, col motivo nel titolo)
+            if (p.id === "local" && gpu === false && provider !== "local") return null;
+            const spento = p.id === "local" && gpu === false;
+            return <button key={p.id} role="tab" aria-selected={provider === p.id} onClick={() => pick(p.id)} disabled={spento}
+              title={spento ? t("Questo dispositivo non supporta WebGPU, necessario per l'AI sul dispositivo.") : undefined}
+              className="chip disabled:opacity-40">{t(p.label)}</button>;
+          })}
         </div>
         <p className="mt-3 text-sm text-on-surface-variant">
           {info.keyUrl ? <>{t("Crea la chiave qui:")} <a href={info.keyUrl} target="_blank" rel="noreferrer" className="font-semibold text-primary underline">{info.keyHelp}</a>.</> : t(info.keyHelp)}
