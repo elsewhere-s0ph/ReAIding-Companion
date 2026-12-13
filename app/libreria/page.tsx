@@ -33,7 +33,6 @@ export default function Libreria() {
       )}
       <ul className="stagger mt-2 grid gap-4 md:grid-cols-2">
         {works?.map((w) => {
-          const read = Math.min(w.maxRead, w.chapterCount);
           return (
             <li key={w.id} className="card flex flex-col gap-3 max-md:rounded-[24px] max-md:p-3.5 md:gap-4">
               <div className="flex gap-3 md:gap-4">
@@ -53,18 +52,15 @@ export default function Libreria() {
                 <Link href={`/memoria?id=${w.id}`} className="btn btn-outlined btn-sm px-3 max-md:px-2 max-md:text-[13px]"><Icon name="bulb" className="h-4 w-4 max-md:hidden" />{t("Memoria")}</Link>
               </div>
               <div className="flex items-center justify-between gap-2 border-t border-outline-variant pt-2 md:pt-3">
-                <label className="flex items-center gap-2 text-sm">
-                  <span className="text-on-surface-variant">{t("Ho letto fino al cap.")}</span>
+                <label className="flex min-w-0 items-center gap-1.5 text-[13px] md:gap-2 md:text-sm">
+                  <Icon name="shield" className="h-4 w-4 shrink-0 text-primary" />
+                  <span className="text-on-surface-variant">{t("Spoiler Shield: letto fino al cap.")}</span>
                   <select value={Math.min(w.maxRead, w.chapterCount)} onChange={(e) => setRead(w, Number(e.target.value))} className="select min-h-[40px] py-1">
                     {Array.from({ length: w.chapterCount }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
                   </select>
                 </label>
-                <button onClick={() => elimina(w)} aria-label={t("Elimina {title}", { title: w.title })} className="icon-btn text-error"><Icon name="trash" /></button>
+                <button onClick={() => elimina(w)} aria-label={t("Elimina {title}", { title: w.title })} className="icon-btn text-error max-md:h-10 max-md:w-10"><Icon name="trash" /></button>
               </div>
-              <p className="flex items-start gap-2 text-xs text-on-surface-variant">
-                <Icon name="shield" className="mt-0.5 h-4 w-4 shrink-0" />
-                {t(read === 1 ? "Spoiler Shield: l'AI usa {read} capitolo e ne tiene nascosti {hidden}." : "Spoiler Shield: l'AI usa {read} capitoli e ne tiene nascosti {hidden}.", { read, hidden: w.chapterCount - read })}
-              </p>
             </li>
           );
         })}
