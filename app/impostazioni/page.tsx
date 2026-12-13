@@ -204,18 +204,18 @@ export default function Impostazioni() {
         <h2 className="text-lg font-bold">{t("3. Provider di riserva (facoltativo)")}</h2>
         <p className="text-sm text-on-surface-variant">{t("Se il provider principale finisce la quota del giorno, l'app passa da sola al primo della lista che ha ancora quota, e così via. Per i limiti al minuto non cambia provider: aspetta e riprova. Le richieste con i passaggi del libro andrebbero a più provider: aggiungi solo quelli di cui ti fidi.")}</p>
         <ol className="space-y-2">
-          <li className="flex items-center gap-2 rounded-2xl bg-surface-high px-3 py-2 text-sm">
+          <li className="flex min-h-[48px] items-center gap-2 rounded-2xl bg-surface-high px-3 py-2 text-sm">
             <span className="font-semibold">1.</span><span className="min-w-0 flex-1 break-words">{label(provider)} <span className="text-on-surface-variant">· {t("principale")}</span></span>
             {isDown(provider) && <span className="text-xs text-on-surface-variant">{t("quota di oggi finita")}</span>}
           </li>
           {fb.map((p, i) => (
-            <li key={p} className="flex items-center gap-1 rounded-2xl bg-surface-high px-3 py-2 text-sm">
+            <li key={p} className="flex min-h-[48px] items-center gap-1 rounded-2xl bg-surface-high px-3 py-2 text-sm">
               <span className="font-semibold">{i + 2}.</span>
               <span className="min-w-0 flex-1 break-words">{label(p)}{PAID.includes(p) && <span className="text-on-surface-variant"> · {t("a pagamento")}</span>}</span>
               {isDown(p) && <span className="text-xs text-on-surface-variant">{t("quota di oggi finita")}</span>}
-              <button onClick={() => move(i, -1)} aria-label={t("Sposta su")} title={i === 0 ? t("Rendi principale") : t("Sposta su")} className="icon-btn">▲</button>
-              <button onClick={() => move(i, 1)} disabled={i === fb.length - 1} aria-label={t("Sposta giù")} className="icon-btn">▼</button>
-              <button onClick={() => saveFb(fb.filter((x) => x !== p))} aria-label={t("Togli dalla catena")} className="icon-btn"><Icon name="close" /></button>
+              <button onClick={() => move(i, -1)} aria-label={t("Sposta su")} title={i === 0 ? t("Rendi principale") : t("Sposta su")} className="icon-btn -my-2">▲</button>
+              <button onClick={() => move(i, 1)} disabled={i === fb.length - 1} aria-label={t("Sposta giù")} className="icon-btn -my-2">▼</button>
+              <button onClick={() => saveFb(fb.filter((x) => x !== p))} aria-label={t("Togli dalla catena")} className="icon-btn -my-2"><Icon name="close" /></button>
             </li>
           ))}
         </ol>
