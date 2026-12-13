@@ -11,12 +11,19 @@ const svg = (d: string, c = "h-6 w-6") => (<svg viewBox="0 0 24 24" aria-hidden=
 const HELP = "M11 18h2v-2h-2v2zm1-16C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8zm0-14c-2.21 0-4 1.79-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5 0-2.21-1.79-4-4-4z";
 const INFO = "M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z";
 
-// Ricorda se è aperto (solo finché la scheda resta aperta): cambiando lingua la pagina si ricostruisce e non deve richiudersi
+// Come "Sostieni il progetto": cambiando pagina e tornando in home gli accordion sono chiusi.
+// Unica eccezione: cambiando lingua la pagina si ricostruisce sul posto, e allora restano aperti quelli che lo erano (una volta sola).
+const opened = new Set<string>();
+function keepOpenForLangSwitch() { try { opened.forEach((k) => sessionStorage.setItem(k, "1")); } catch { /* ignora */ } }
 function Accordion({ icon, title, children, memo }: { icon: string; title: string; children: ReactNode; memo: string }) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  useEffect(() => { try { if (sessionStorage.getItem(memo) === "1") setOpen(true); } catch { /* ignora */ } }, [memo]);
-  const toggle = () => setOpen((o) => { try { sessionStorage.setItem(memo, o ? "0" : "1"); } catch { /* ignora */ } return !o; });
+  useEffect(() => {
+    try { if (sessionStorage.getItem(memo) === "1") { sessionStorage.removeItem(memo); setOpen(true); } } catch { /* ignora */ }
+    return () => { opened.delete(memo); };
+  }, [memo]);
+  useEffect(() => { if (open) opened.add(memo); else opened.delete(memo); }, [open, memo]);
+  const toggle = () => setOpen((o) => !o);
   return (
     <div className="rounded-[28px] bg-surface-container p-2">
       <button type="button" aria-expanded={open} aria-controls={id} onClick={toggle} className="flex w-full items-center gap-4 rounded-[22px] p-3 text-left">
@@ -95,7 +102,7 @@ function InfoBody() {
       </div>
       <div className={row}>
         <span className={lab}>{t("Lingua")}</span>
-        <Seg label={t("Lingua")} value={lang} onPick={(v) => { chooseLang(v); setLang(v); }} options={[["auto", t("Auto")], ["it", "Italiano"], ["en", "English"]]} />
+        <Seg label={t("Lingua")} value={lang} onPick={(v) => { keepOpenForLangSwitch(); chooseLang(v); setLang(v); }} options={[["auto", t("Auto")], ["it", "Italiano"], ["en", "English"]]} />
         <span className="text-xs text-on-surface-variant">{t("Auto segue la lingua del telefono.")}</span>
       </div>
       <div className={row}>
