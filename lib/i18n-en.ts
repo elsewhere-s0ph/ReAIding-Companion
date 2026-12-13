@@ -175,6 +175,7 @@ export const EN: Record<string, string> = {
   "{n} capitoli analizzati": "{n} chapters analysed",
   "letto fino al cap. {n}": "read up to ch. {n}",
   "Memoria degli altri libri": "Memory of your other books",
+  "Spoiler Shield: letto fino al cap.": "Spoiler Shield: read up to ch.",
   "Vedi tutta la libreria": "See the whole library",
   "Interrotto. Quello fatto è salvato.": "Stopped. What was done is saved.",
   "Invia": "Send",
