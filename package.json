@@ -2,11 +2,18 @@
   "name": "ai-reading-companion",
   "version": "1.1.0",
   "private": true,
+  "type": "module",
+  "description": "reAIding companion: compagno di lettura AI che non fa spoiler (PWA + app Android via Capacitor)",
   "scripts": {
     "dev": "next dev",
-    "build": "next build"
+    "build": "next build",
+    "check": "node scripts/check.mjs",
+    "icons": "node scripts/gen-android-icons.mjs",
+    "verify:apk": "node scripts/verify-apk.mjs"
   },
   "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/core": "^6.2.0",
     "@lingo-reader/mobi-parser": "^0.4.6",
     "@mlc-ai/web-llm": "0.2.86",
     "@xenova/transformers": "2.17.2",
@@ -17,11 +24,13 @@
     "react-dom": "18.3.1"
   },
   "devDependencies": {
+    "@capacitor/cli": "^6.2.0",
     "@types/node": "20.14.0",
     "@types/react": "18.3.3",
     "@types/react-dom": "18.3.0",
     "autoprefixer": "10.4.20",
     "postcss": "8.4.47",
+    "sharp": "^0.33.5",
     "tailwindcss": "3.4.13",
     "typescript": "5.5.4"
   }

@@ -1,4 +1,12 @@
-node_modules
-.next
-out
-next-env.d.ts
+node_modules/
+.next/
+out/
+.lighthouseci/
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/release.keystore
+*.keystore
+*.jks
+.DS_Store
