@@ -1,4 +1,4 @@
-import { activeProfile, addUsage, hasKey, type Provider } from "./aiconfig";
+import { addUsage, chainOf, hasKey, isDown, loadConfig, markDown, profileFor, type Provider } from "./aiconfig";
 import { localChat } from "./localllm";
 import { t } from "@/lib/i18n";
 import { countdown } from "./ratewait";
@@ -7,7 +7,8 @@ import { countdown } from "./ratewait";
 export type ErrKind = "nokey" | "auth" | "quota" | "model" | "network" | "timeout" | "other";
 export class AiError extends Error {
   // retryAfter: secondi che il provider chiede di attendere; noWait: aspettare non serve (quota del giorno o credito finiti)
-  constructor(public kind: ErrKind, message: string, public retryAfter?: number, public noWait?: boolean) { super(message); }
+  // daily: quota del giorno finita (solo questo fa passare al provider successivo della catena)
+  constructor(public kind: ErrKind, message: string, public retryAfter?: number, public noWait?: boolean, public daily?: boolean) { super(message); }
 }
 export type ChatMsg = { role: "user" | "assistant"; content: string };
 export type ChatOpts = { system: string; messages: ChatMsg[]; maxTokens: number; temperature?: number; cheap?: boolean; timeoutMs?: number; bulk?: boolean };
@@ -51,7 +52,7 @@ function httpError(status: number, d: any, retryHeader: string | null = null): A
   if (status === 401 || status === 403) return new AiError("auth", t("Il provider ha rifiutato la chiave: controlla che sia giusta e attiva") + tail);
   if (status === 429) {
     const raw = JSON.stringify(d || {}).slice(0, 3000);
-    if (/per ?day|PerDay|\bTPD\b|\bRPD\b|daily/i.test(raw)) return new AiError("quota", t("Quota giornaliera del provider esaurita. Quello che è già stato analizzato è salvato: riprova domani oppure usa un altro provider.") + tail, undefined, true);
+    if (/per ?day|PerDay|\bTPD\b|\bRPD\b|daily/i.test(raw)) return new AiError("quota", t("Quota giornaliera del provider esaurita. Quello che è già stato analizzato è salvato: riprova domani oppure usa un altro provider.") + tail, undefined, true, true);
     if (/insufficient_quota|billing|credit/i.test(raw)) return new AiError("quota", t("Limite o credito del provider esaurito, riprova più tardi") + tail, undefined, true);
     return new AiError("quota", t("Limite di richieste al minuto raggiunto.") + tail, retrySeconds(d, retryHeader));
   }
@@ -79,7 +80,7 @@ async function post(url: string, headers: Record<string, string>, body: unknown,
   return d;
 }
 
-type Active = ReturnType<typeof activeProfile>;
+type Active = ReturnType<typeof profileFor>;
 
 // Pausa minima tra richieste ravvicinate (solo operazioni lunghe come la memoria): evita di toccare il limite al minuto dei piani gratuiti
 const GAP: Partial<Record<Provider, number>> = { gemini: 4500, groq: 2500 };
@@ -155,8 +156,7 @@ async function callProviderRaw(a: Active, model: string, o: ChatOpts): Promise<s
   return text;
 }
 
-export async function chat(o: ChatOpts): Promise<string> {
-  const a = activeProfile();
+async function chatOne(a: Active, o: ChatOpts): Promise<string> {
   if (a.provider === "local") {
     if (!hasKey()) throw new AiError("nokey", t("Prima scarica un modello: apri Opzioni, scegli \"Sul dispositivo\" e premi \"Scarica e prova\"."));
     return localChat(a.model, o.system, normalize(o.messages), o.maxTokens, o.temperature ?? 0.2);
@@ -179,6 +179,25 @@ export async function chat(o: ChatOpts): Promise<string> {
     }
   }
   throw new AiError("model", t("Non sono riuscito a scegliere un modello."));
+}
+
+// Catena di provider: si passa al successivo SOLO se il precedente ha finito la quota del GIORNO.
+// Il limite al minuto resta gestito dall'attesa con conto alla rovescia (withWait), senza cambiare provider.
+export async function chat(o: ChatOpts): Promise<string> {
+  const cfg = loadConfig();
+  const chain = chainOf(cfg);
+  if (chain.length < 2) return chatOne(profileFor(cfg.provider), o);
+  const live = chain.filter((p) => !isDown(p));
+  const order = live.length ? live : chain; // se sono tutti segnati come esauriti riprovo comunque: la quota potrebbe essere tornata
+  let last: AiError | null = null;
+  for (const p of order) {
+    try { return await chatOne(profileFor(p), o); }
+    catch (e) {
+      if (e instanceof AiError && e.kind === "quota" && e.daily) { markDown(p); last = e; continue; }
+      throw e;
+    }
+  }
+  throw new AiError("quota", t("Tutti i provider della catena hanno finito la quota di oggi. Quello che è già stato analizzato è salvato: riprova più tardi.") + (last ? ` (${last.message.slice(0, 120)})` : ""), undefined, true, true);
 }
 
 // Elenco dei modelli disponibili con la chiave inserita (aiuta a scrivere il nome giusto)
@@ -242,15 +261,17 @@ export function pickModels(provider: Provider, ids: string[]): { main: string; c
 }
 
 const MCACHE = "rc_models";
-type MC = { provider: Provider; ts: number; main: string; cheap: string };
+type MC = { ts: number; main: string; cheap: string };
+function readMC(): Partial<Record<Provider, MC>> {
+  try { const c = JSON.parse(localStorage.getItem(MCACHE) || "{}"); return c && typeof c === "object" && !("provider" in c) ? c : {}; } catch { return {}; }
+}
+// Un'impronta nella cache per ogni provider: con la catena si passa dall'uno all'altro senza rileggere gli elenchi
 export async function resolveModels(provider: Provider, apiKey: string, baseUrl: string, force = false): Promise<{ main: string; cheap: string }> {
-  try {
-    const c = JSON.parse(localStorage.getItem(MCACHE) || "null") as MC | null;
-    if (!force && c && c.provider === provider && Date.now() - c.ts < 24 * 3600 * 1000) return { main: c.main, cheap: c.cheap };
-  } catch { /* ignora */ }
+  const c = readMC()[provider];
+  if (!force && c && Date.now() - c.ts < 24 * 3600 * 1000) return { main: c.main, cheap: c.cheap };
   const ids = await listModels(provider, apiKey, baseUrl);
   const r = pickModels(provider, ids);
-  try { localStorage.setItem(MCACHE, JSON.stringify({ provider, ts: Date.now(), ...r } satisfies MC)); } catch { /* ignora */ }
+  try { localStorage.setItem(MCACHE, JSON.stringify({ ...readMC(), [provider]: { ts: Date.now(), ...r } })); } catch { /* ignora */ }
   return r;
 }
 export function forgetAutoModels() { try { localStorage.removeItem(MCACHE); } catch { /* ignora */ } }

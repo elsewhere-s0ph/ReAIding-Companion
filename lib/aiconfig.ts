@@ -19,7 +19,8 @@ export const PROVIDERS: { id: Provider; label: string; keyUrl: string; keyHelp: 
 const OLD_DEFAULTS = new Set(["claude-sonnet-5-5", "claude-haiku-5-5", "gpt-4o-mini", "gemini-2.5-flash", "gemini-2.5-flash-lite"]);
 
 export type Profile = { apiKey: string; model: string; cheapModel: string; baseUrl: string };
-export type AiConfig = { provider: Provider; profiles: Partial<Record<Provider, Profile>> };
+// fallbacks = catena di riserva, in ordine: si passa al successivo SOLO quando il precedente ha finito la quota del giorno
+export type AiConfig = { provider: Provider; profiles: Partial<Record<Provider, Profile>>; fallbacks?: Provider[] };
 
 const KEY = "rc_ai";
 const emptyProfile = (): Profile => ({ apiKey: "", model: "", cheapModel: "", baseUrl: "" });
@@ -47,7 +48,49 @@ export function hasKey(): boolean {
   if (a.provider === "local") return localReadyFor(a.model);
   return a.provider === "custom" ? !!a.baseUrl : !!a.apiKey.trim();
 }
-export function clearKeys() { try { localStorage.removeItem(KEY); } catch { /* ignora */ } window.dispatchEvent(new Event("rc-ai")); }
+export function clearKeys() { try { localStorage.removeItem(KEY); localStorage.removeItem(DKEY); } catch { /* ignora */ } window.dispatchEvent(new Event("rc-ai")); }
+
+// ---- Catena di provider ----
+// Provider che richiedono un piano a pagamento (custom: dipende dal servizio collegato)
+export const PAID: Provider[] = ["anthropic", "openai"];
+export const maybePaid = (p: Provider) => PAID.includes(p) || p === "custom";
+export const profileFor = (p: Provider) => ({ provider: p, ...profileOf(loadConfig(), p) });
+export function usable(p: Provider, c: AiConfig = loadConfig()): boolean {
+  if (p === "local") return false; // il modello sul dispositivo non ha quota e non entra in catena
+  const x = profileOf(c, p);
+  return p === "custom" ? !!x.baseUrl.trim() : !!x.apiKey.trim();
+}
+// Principale + riserve con chiave salvata, senza doppioni
+export function chainOf(c: AiConfig = loadConfig()): Provider[] {
+  if (c.provider === "local") return ["local"];
+  const out: Provider[] = [];
+  for (const p of [c.provider, ...(c.fallbacks || [])]) if (!out.includes(p) && (p === c.provider || usable(p, c))) out.push(p);
+  return out;
+}
+
+// Provider che hanno finito la quota del giorno: li salto per qualche ora (poi riprovo, la quota potrebbe essersi ripristinata)
+const DKEY = "rc_ai_down";
+const DOWN_MS = 3 * 3600 * 1000;
+function readDown(): Partial<Record<Provider, number>> {
+  try { const d = JSON.parse(localStorage.getItem(DKEY) || "{}") as Partial<Record<Provider, number>>; return d && typeof d === "object" ? d : {}; } catch { return {}; }
+}
+export function isDown(p: Provider): boolean { return (readDown()[p] || 0) > Date.now(); }
+export function markDown(p: Provider) {
+  const d = readDown(); d[p] = Date.now() + DOWN_MS;
+  try { localStorage.setItem(DKEY, JSON.stringify(d)); } catch { /* ignora */ }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("rc-ai"));
+}
+export function clearDown() {
+  try { localStorage.removeItem(DKEY); } catch { /* ignora */ }
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("rc-ai"));
+}
+// Provider in uso adesso (il primo della catena non esaurito) e quelli esauriti
+export function chainState(): { using: Provider; down: Provider[]; chain: Provider[] } {
+  const chain = chainOf();
+  const down = chain.filter(isDown);
+  const using = chain.find((p) => !isDown(p)) || chain[0];
+  return { using, down, chain };
+}
 
 export function useAiReady(): boolean | null {
   const [ready, setReady] = useState<boolean | null>(null);
