@@ -16,4 +16,4 @@ export const LANDING_URL = "https://reaiding-home.pages.dev/";
 export const DRIVE_SYNC_ENABLED = false;
 
 // Versione mostrata in "Info e aggiornamenti". Aggiornala a ogni release.
-export const APP_VERSION = "1.0-beta2";
+export const APP_VERSION = "1.0-beta3";
