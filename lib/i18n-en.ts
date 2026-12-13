@@ -128,7 +128,7 @@ export const EN: Record<string, string> = {
   "principale": "main",
   "quota di oggi finita": "today's quota used up",
   "a pagamento": "paid",
-  "Sposta su": "Move up",
+  "Sposta su": "Move up", "Rendi principale": "Make primary",
   "Sposta giù": "Move down",
   "Togli dalla catena": "Remove from the list",
   "Aggiungi come riserva:": "Add as backup:",

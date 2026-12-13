@@ -1,6 +1,7 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { getLastOpened, getWork, listBooks, type BookMeta, type Work } from "@/lib/library";
 import Cover from "../copertina";
 import { Empty, Icon, TopBar, AiChip } from "../ui";
@@ -16,9 +17,18 @@ const TABS: { id: Tab; label: string }[] = [
 
 // Senza libro scelto (apertura dalla home) mostra l'elenco dei libri già analizzati; con ?id= (dal lettore, dalla chat, dalla libreria) apre la memoria di quel libro.
 export default function Memoria() {
-  const [id, setId] = useState<string | null | undefined>(undefined);
-  useEffect(() => { setId(new URLSearchParams(window.location.search).get("id")); }, []);
-  if (id === undefined) return <main><TopBar title={t("Memoria")} back="/" backLabel={t("Home")} /><p className="mt-4 text-sm text-on-surface-variant">{t("Caricamento...")}</p></main>;
+  return (
+    <Suspense fallback={<main><TopBar title={t("Memoria")} back="/" backLabel={t("Home")} /><p className="mt-4 text-sm text-on-surface-variant">{t("Caricamento...")}</p></main>}>
+      <Scelta />
+    </Suspense>
+  );
+}
+
+// Lista e libro sono la STESSA rotta (/memoria, con o senza ?id=): l'id va letto con useSearchParams,
+// che reagisce ai cambi di query. Con window.location.search al mount il tap sulla card non
+// rimontava il componente (Next non rimonta la stessa pagina) e non succedeva nulla.
+function Scelta() {
+  const id = useSearchParams().get("id");
   return id ? <Libro id={id} /> : <Elenco />;
 }
 

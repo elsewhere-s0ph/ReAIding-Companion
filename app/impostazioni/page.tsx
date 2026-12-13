@@ -37,7 +37,15 @@ export default function Impostazioni() {
       : t("«{n}» potrebbe essere a pagamento, a seconda del servizio che hai collegato. Se lo aggiungi, l'app lo userà in automatico quando i provider precedenti finiscono la quota del giorno, e gli eventuali costi saranno a tuo carico. Vuoi aggiungerlo alla catena?", { n: label(p) }))) return;
     saveFb([...fb, p]);
   }
-  const move = (i: number, d: -1 | 1) => { const l = [...fb]; const j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; saveFb(l); };
+  const move = (i: number, d: -1 | 1) => {
+    if (d === -1 && i === 0) { // la prima riserva sale in testa: diventa principale e il vecchio principale scende in catena
+      const old = provider;
+      const next: AiConfig = { ...cfg, provider: fb[0], fallbacks: [old, ...fb.slice(1)] };
+      setCfg(next); saveConfig(next); setDraft(profileOf(next)); setModels([]); setPanel(false); setMsg(null); setShow(false);
+      return;
+    }
+    const l = [...fb]; const j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; saveFb(l);
+  };
   const anyDown = [provider, ...fb].some((p) => isDown(p));
 
   function persist(): AiConfig {
@@ -205,7 +213,7 @@ export default function Impostazioni() {
               <span className="font-semibold">{i + 2}.</span>
               <span className="min-w-0 flex-1 break-words">{label(p)}{PAID.includes(p) && <span className="text-on-surface-variant"> · {t("a pagamento")}</span>}</span>
               {isDown(p) && <span className="text-xs text-on-surface-variant">{t("quota di oggi finita")}</span>}
-              <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("Sposta su")} className="icon-btn">▲</button>
+              <button onClick={() => move(i, -1)} aria-label={t("Sposta su")} title={i === 0 ? t("Rendi principale") : t("Sposta su")} className="icon-btn">▲</button>
               <button onClick={() => move(i, 1)} disabled={i === fb.length - 1} aria-label={t("Sposta giù")} className="icon-btn">▼</button>
               <button onClick={() => saveFb(fb.filter((x) => x !== p))} aria-label={t("Togli dalla catena")} className="icon-btn"><Icon name="close" /></button>
             </li>
