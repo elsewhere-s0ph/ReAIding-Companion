@@ -19,8 +19,12 @@ export function detectLang(): Lang {
   } catch { /* ignora */ }
   try { return /^it\b/i.test(navigator.language || "") ? "it" : "en"; } catch { return "it"; }
 }
-export function chooseLang(l: Lang) {
-  try { localStorage.setItem(KEY, l); } catch { /* ignora */ }
+export function getLangPref(): "auto" | Lang {
+  try { const s = localStorage.getItem(KEY); if (s === "it" || s === "en") return s; } catch { /* ignora */ }
+  return "auto";
+}
+export function chooseLang(l: Lang | "auto") {
+  try { if (l === "auto") localStorage.removeItem(KEY); else localStorage.setItem(KEY, l); } catch { /* ignora */ }
   window.dispatchEvent(new Event("rc-lang"));
 }
 

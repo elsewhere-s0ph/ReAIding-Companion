@@ -14,3 +14,6 @@ export const STUDIO_URL = "https://littlelsewhere.pages.dev/";
 export const LANDING_URL = "https://reaiding-home.pages.dev/";
 // Sincronizzazione Google Drive: false = mostra "Presto disponibile" in Backup (rimettere true quando Google approva l'app)
 export const DRIVE_SYNC_ENABLED = false;
+
+// Versione mostrata in "Info e aggiornamenti". Aggiornala a ogni release.
+export const APP_VERSION = "1.0-beta2";
