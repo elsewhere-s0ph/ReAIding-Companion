@@ -13,8 +13,8 @@ import { t } from "@/lib/i18n";
 
 const saluto = () => { const h = new Date().getHours(); return h < 6 ? t("Buona notte") : h < 13 ? t("Buongiorno") : h < 19 ? t("Buon pomeriggio") : t("Buonasera"); };
 
-// Quanti "Altri libri" mostrare in home: meno sul telefono, di più sul computer (gli altri si trovano in Libreria)
-const MAX_MOBILE = 7, MAX_DESKTOP = 14;
+// Quanti "Altri libri" mostrare in home (gli altri si trovano in Libreria)
+const MAX_OTHERS = 10;
 
 export default function Home() {
   const [works, setWorks] = useState<BookMeta[] | null>(null);
@@ -33,7 +33,7 @@ export default function Home() {
   }, []);
 
   const cont = works?.find((w) => w.id === last) ?? works?.[0];
-  const others = (works || []).filter((w) => w.id !== cont?.id).slice(0, MAX_DESKTOP);
+  const others = (works || []).filter((w) => w.id !== cont?.id).slice(0, MAX_OTHERS);
 
   return (
     <main>
@@ -88,13 +88,13 @@ export default function Home() {
         <section aria-labelledby="altri" className="mt-8">
           <div className="flex items-baseline justify-between px-1">
             <h2 id="altri" className="text-xl font-bold">{t("Altri libri")}</h2>
-            {(others.length > MAX_MOBILE || (works || []).length - 1 > MAX_DESKTOP) && (
-              <Link href="/libreria" className={`text-sm font-semibold text-primary underline ${others.length > MAX_MOBILE ? "" : "max-md:hidden"} ${(works || []).length - 1 > MAX_DESKTOP ? "" : "md:hidden"}`}>{t("Vedi tutta la libreria")}</Link>
+            {(works || []).length - 1 > MAX_OTHERS && (
+              <Link href="/libreria" className="text-sm font-semibold text-primary underline">{t("Vedi tutta la libreria")}</Link>
             )}
           </div>
           <ul className="-mx-4 mt-3 flex gap-4 overflow-x-auto px-4 pb-2 md:-mx-8 md:px-8">
-            {others.map((w, i) => (
-              <li key={w.id} className={`w-28 shrink-0 ${i >= MAX_MOBILE ? "max-md:hidden" : ""}`}>
+            {others.map((w) => (
+              <li key={w.id} className="w-28 shrink-0">
                 <Link href={`/lettore?id=${w.id}`} className="card-lift block rounded-2xl focus-visible:outline-offset-4">
                   <Cover work={w} ribbon={w.current > 1} className="h-40 w-28" />
                   <p className="mt-2 line-clamp-2 text-sm font-medium leading-snug">{w.title}</p>
