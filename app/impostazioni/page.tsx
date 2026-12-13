@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { PROVIDERS, clearKeys, loadConfig, profileOf, saveConfig, useUsage, type AiConfig, type Profile, type Provider } from "@/lib/aiconfig";
+import { PAID, PROVIDERS, clearDown, clearKeys, isDown, loadConfig, maybePaid, profileOf, saveConfig, usable, useUsage, type AiConfig, type Profile, type Provider } from "@/lib/aiconfig";
 import { chat, forgetAutoModels, listModels, pickModels, resolveModels } from "@/lib/llm";
 import { Icon, TopBar } from "../ui";
 import Locale from "./locale";
@@ -27,13 +27,25 @@ export default function Impostazioni() {
   const provider = cfg.provider;
   const info = PROVIDERS.find((p) => p.id === provider)!;
   const set = (patch: Partial<Profile>) => { setDraft({ ...draft, ...patch }); setMsg(null); };
+  const label = (p: Provider) => t(PROVIDERS.find((x) => x.id === p)!.label);
+  const fb = (cfg.fallbacks || []).filter((p) => p !== provider && p !== "local");
+  const saveFb = (list: Provider[]) => { const next: AiConfig = { ...cfg, fallbacks: list }; setCfg(next); saveConfig(next); };
+  const candidates = PROVIDERS.filter((p) => p.id !== "local" && p.id !== provider && !fb.includes(p.id) && usable(p.id, cfg));
+  function addFb(p: Provider) {
+    if (maybePaid(p) && !window.confirm(PAID.includes(p)
+      ? t("«{n}» è un provider a pagamento. Se lo aggiungi, l'app lo userà in automatico quando i provider precedenti finiscono la quota del giorno, e le richieste verranno addebitate sul tuo piano: i costi dipendono dal piano e dal modello e sono a tuo carico. Vuoi aggiungerlo alla catena?", { n: label(p) })
+      : t("«{n}» potrebbe essere a pagamento, a seconda del servizio che hai collegato. Se lo aggiungi, l'app lo userà in automatico quando i provider precedenti finiscono la quota del giorno, e gli eventuali costi saranno a tuo carico. Vuoi aggiungerlo alla catena?", { n: label(p) }))) return;
+    saveFb([...fb, p]);
+  }
+  const move = (i: number, d: -1 | 1) => { const l = [...fb]; const j = i + d; if (j < 0 || j >= l.length) return; [l[i], l[j]] = [l[j], l[i]]; saveFb(l); };
+  const anyDown = [provider, ...fb].some((p) => isDown(p));
 
   function persist(): AiConfig {
-    const next: AiConfig = { provider, profiles: { ...cfg!.profiles, [provider]: { ...draft!, apiKey: draft!.apiKey.trim(), baseUrl: draft!.baseUrl.trim() } } };
+    const next: AiConfig = { ...cfg!, provider, profiles: { ...cfg!.profiles, [provider]: { ...draft!, apiKey: draft!.apiKey.trim(), baseUrl: draft!.baseUrl.trim() } } };
     setCfg(next); saveConfig(next); return next;
   }
   function pick(p: Provider) {
-    const next = { ...cfg!, provider: p };
+    const next: AiConfig = { ...cfg!, provider: p, fallbacks: (cfg!.fallbacks || []).filter((x) => x !== p) };
     setCfg(next); saveConfig(next); setDraft(profileOf(next, p)); setModels([]); setPanel(false); setMsg(null); setShow(false);
   }
   async function prova() {
@@ -101,7 +113,7 @@ export default function Impostazioni() {
       </section>
 
       {provider === "local" ? (
-        <Locale model={draft.model} onModel={(id) => { const d = { ...draft, model: id }; setDraft(d); const next: AiConfig = { provider, profiles: { ...cfg.profiles, [provider]: d } }; setCfg(next); saveConfig(next); }} />
+        <Locale model={draft.model} onModel={(id) => { const d = { ...draft, model: id }; setDraft(d); const next: AiConfig = { ...cfg, provider, profiles: { ...cfg.profiles, [provider]: d } }; setCfg(next); saveConfig(next); }} />
       ) : (
       <section className="card mt-4 space-y-4">
         <h2 className="text-lg font-bold">{t("2. Inserisci chiave e modello")}</h2>
@@ -178,6 +190,36 @@ export default function Impostazioni() {
         <h2 className="text-lg font-bold">{t("Uso di oggi")}</h2>
         <p className="mt-1 text-sm text-on-surface-variant">{t("Su questo dispositivo: {a} token inviati, {b} ricevuti. Il costo dipende dal tuo provider e dal modello scelto: controlla il suo pannello per i dati ufficiali.", { a: usage.inT.toLocaleString(numLocale()), b: usage.outT.toLocaleString(numLocale()) })}</p>
       </section>)}
+
+      {provider !== "local" && (
+      <section className="card mt-4 space-y-3">
+        <h2 className="text-lg font-bold">{t("3. Provider di riserva (facoltativo)")}</h2>
+        <p className="text-sm text-on-surface-variant">{t("Se il provider principale finisce la quota del giorno, l'app passa da sola al primo della lista che ha ancora quota, e così via. Per i limiti al minuto non cambia provider: aspetta e riprova. Le richieste con i passaggi del libro andrebbero a più provider: aggiungi solo quelli di cui ti fidi.")}</p>
+        <ol className="space-y-2">
+          <li className="flex items-center gap-2 rounded-2xl bg-surface-high px-3 py-2 text-sm">
+            <span className="font-semibold">1.</span><span className="min-w-0 flex-1 break-words">{label(provider)} <span className="text-on-surface-variant">· {t("principale")}</span></span>
+            {isDown(provider) && <span className="text-xs text-on-surface-variant">{t("quota di oggi finita")}</span>}
+          </li>
+          {fb.map((p, i) => (
+            <li key={p} className="flex items-center gap-1 rounded-2xl bg-surface-high px-3 py-2 text-sm">
+              <span className="font-semibold">{i + 2}.</span>
+              <span className="min-w-0 flex-1 break-words">{label(p)}{PAID.includes(p) && <span className="text-on-surface-variant"> · {t("a pagamento")}</span>}</span>
+              {isDown(p) && <span className="text-xs text-on-surface-variant">{t("quota di oggi finita")}</span>}
+              <button onClick={() => move(i, -1)} disabled={i === 0} aria-label={t("Sposta su")} className="icon-btn">▲</button>
+              <button onClick={() => move(i, 1)} disabled={i === fb.length - 1} aria-label={t("Sposta giù")} className="icon-btn">▼</button>
+              <button onClick={() => saveFb(fb.filter((x) => x !== p))} aria-label={t("Togli dalla catena")} className="icon-btn"><Icon name="close" /></button>
+            </li>
+          ))}
+        </ol>
+        {candidates.length > 0 ? (
+          <div>
+            <p className="text-xs text-on-surface-variant">{t("Aggiungi come riserva:")}</p>
+            <div className="mt-2 flex flex-wrap gap-2">{candidates.map((p) => <button key={p.id} onClick={() => addFb(p.id)} className="chip">+ {t(p.label)}</button>)}</div>
+          </div>
+        ) : fb.length === 0 && <p className="text-xs text-on-surface-variant">{t("Per aggiungere una riserva: scegli in alto un altro provider, inserisci la sua chiave e premi \"Salva e prova\". Poi torna al provider principale: lo troverai qui.")}</p>}
+        {anyDown && <button onClick={() => { clearDown(); setCfg({ ...cfg }); }} className="btn btn-tonal btn-sm">{t("Riprova dal primo")}</button>}
+      </section>
+      )}
 
       <section className="card mt-4">
         <h2 className="text-lg font-bold">{t("Limiti dei piani gratuiti")}</h2>
