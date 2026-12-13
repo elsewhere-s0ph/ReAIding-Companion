@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { PROVIDERS, loadConfig, useAiReady, useUsage } from "@/lib/aiconfig";
+import { PROVIDERS, chainState, useAiReady, useUsage } from "@/lib/aiconfig";
 import { t } from "@/lib/i18n";
 
 // Icone semplici in stile Material (24x24)
@@ -101,11 +101,14 @@ export function AiChip({ className = "" }: { className?: string }) {
   if (!ready) {
     return <Link href="/impostazioni" className={`inline-flex items-center gap-1.5 rounded-full bg-tertiary-container px-3 py-1 text-xs font-semibold text-on-tertiary-container ${className}`}><Icon name="spark" className="h-3.5 w-3.5" />{t("Collega la tua AI")}</Link>;
   }
-  const name = PROVIDERS.find((p) => p.id === loadConfig().provider)?.label.split(" ")[0] || "AI";
+  const st = chainState();
+  const nameOf = (id: string) => PROVIDERS.find((p) => p.id === id)?.label.split(" ")[0] || "AI";
+  const name = nameOf(st.using);
+  const skipped = st.down.length > 0 && st.using !== st.chain[0] ? nameOf(st.chain[0]) : "";
   const k = u.inT + u.outT;
   return (
     <Link href="/impostazioni" title={t("Token usati oggi su questo dispositivo (stima del provider)")} className={`inline-flex items-center gap-1.5 rounded-full bg-secondary-container px-3 py-1 text-xs font-semibold text-on-secondary-container ${className}`}>
-      <Icon name="spark" className="h-3.5 w-3.5" />{name} · {k < 1000 ? k : `${(k / 1000).toFixed(k < 10000 ? 1 : 0)}k`} {t("token oggi")}
+      <Icon name="spark" className="h-3.5 w-3.5" />{skipped ? `${skipped} ${t("esaurito")} → ` : ""}{name} · {k < 1000 ? k : `${(k / 1000).toFixed(k < 10000 ? 1 : 0)}k`} {t("token oggi")}
     </Link>
   );
 }
