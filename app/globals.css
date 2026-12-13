@@ -36,7 +36,7 @@
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --c-surface: 11 21 23;
     --c-surface-lowest: 6 15 17;
     --c-surface-low: 16 28 30;
@@ -63,7 +63,39 @@
     --c-on-error-container: 255 218 214;
     --c-inverse-surface: 222 237 238;
     --c-inverse-on-surface: 28 42 44;
+    color-scheme: dark;
   }
+}
+/* Tema scelto a mano in Info e aggiornamenti (Chiaro / Scuro); "Auto" segue il telefono */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] {
+  --c-surface: 11 21 23;
+  --c-surface-lowest: 6 15 17;
+  --c-surface-low: 16 28 30;
+  --c-surface-container: 21 35 37;
+  --c-surface-high: 29 45 47;
+  --c-surface-highest: 38 56 58;
+  --c-on-surface: 222 237 238;
+  --c-on-surface-variant: 164 186 188;
+  --c-primary: 94 218 222;
+  --c-on-primary: 0 55 57;
+  --c-primary-container: 0 82 86;
+  --c-on-primary-container: 152 240 242;
+  --c-secondary: 176 204 207;
+  --c-secondary-container: 38 74 78;
+  --c-on-secondary-container: 201 232 235;
+  --c-tertiary: 255 184 105;
+  --c-on-tertiary: 78 40 0;
+  --c-tertiary-container: 111 60 0;
+  --c-on-tertiary-container: 255 220 183;
+  --c-outline: 132 156 159;
+  --c-outline-variant: 48 69 71;
+  --c-error: 255 180 171;
+  --c-error-container: 147 0 10;
+  --c-on-error-container: 255 218 214;
+  --c-inverse-surface: 222 237 238;
+  --c-inverse-on-surface: 28 42 44;
+  color-scheme: dark;
 }
 
 @layer base {
