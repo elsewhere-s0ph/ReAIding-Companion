@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { getWork, type Work } from "@/lib/library";
+import { getLastOpened, getWork, listBooks, type BookMeta, type Work } from "@/lib/library";
+import Cover from "../copertina";
 import { Empty, Icon, TopBar, AiChip } from "../ui";
 import { buildCard, buildMemory, clearMem, loadMem, needsWork, type Card, type Item, type MemStore } from "@/lib/memory";
 import { t } from "@/lib/i18n";
@@ -13,7 +14,58 @@ const TABS: { id: Tab; label: string }[] = [
   { id: "misteri", label: "Misteri" }, { id: "eventi", label: "Eventi" },
 ]; // le etichette si traducono al momento di mostrarle
 
+// Senza libro scelto (apertura dalla home) mostra l'elenco dei libri già analizzati; con ?id= (dal lettore, dalla chat, dalla libreria) apre la memoria di quel libro.
 export default function Memoria() {
+  const [id, setId] = useState<string | null | undefined>(undefined);
+  useEffect(() => { setId(new URLSearchParams(window.location.search).get("id")); }, []);
+  if (id === undefined) return <main><TopBar title={t("Memoria")} back="/" backLabel={t("Home")} /><p className="mt-4 text-sm text-on-surface-variant">{t("Caricamento...")}</p></main>;
+  return id ? <Libro id={id} /> : <Elenco />;
+}
+
+function Elenco() {
+  const [rows, setRows] = useState<{ b: BookMeta; done: number }[] | null>(null);
+  useEffect(() => {
+    (async () => {
+      const [books, last] = await Promise.all([listBooks(), getLastOpened()]);
+      const all = await Promise.all(books.map(async (b) => ({ b, done: Object.keys(await loadMem(b.id)).length })));
+      const scanned = all.filter((r) => r.done > 0);
+      scanned.sort((x, y) => (y.b.id === last ? 1 : 0) - (x.b.id === last ? 1 : 0)); // l'ultimo aperto per primo
+      setRows(scanned);
+    })();
+  }, []);
+  return (
+    <main>
+      <TopBar title={t("Memoria")} sub={t("I libri che hai già analizzato")} back="/" backLabel={t("Home")} />
+      {rows === null && <p className="mt-4 text-sm text-on-surface-variant">{t("Caricamento...")}</p>}
+      {rows && rows.length === 0 && (
+        <Empty icon="bulb" title={t("Nessun libro analizzato")}>
+          <p>{t("Apri un libro dalla libreria, entra in Memoria e premi \"Aggiorna memoria\": comparirà qui.")}</p>
+          <Link href="/libreria" className="btn btn-filled mt-6">{t("Vai alla libreria")}</Link>
+        </Empty>
+      )}
+      {rows && rows.length > 0 && (
+        <ul className="mt-2 space-y-3">
+          {rows.map(({ b, done }) => (
+            <li key={b.id}>
+              <Link href={`/memoria?id=${b.id}`} className="card card-lift flex gap-4 hover:bg-surface-high">
+                <Cover work={b} ribbon={false} className="h-28 w-20 shrink-0" />
+                <span className="flex min-w-0 flex-1 flex-col">
+                  <span className="font-serif text-lg font-bold leading-snug">{b.title}</span>
+                  <span className="truncate text-sm text-on-surface-variant">{b.author || t("Autore non indicato")}</span>
+                  <span className="mt-auto pt-2 text-xs font-semibold text-on-surface-variant">{t(done === 1 ? "{n} capitolo analizzato" : "{n} capitoli analizzati", { n: done })} · {t("letto fino al cap. {n}", { n: b.maxRead })}</span>
+                </span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </main>
+  );
+}
+
+function Libro({ id }: { id: string }) {
+  const [others, setOthers] = useState(false);
+  useEffect(() => { listBooks().then(async (bs) => { let n = 0; for (const b of bs) if (Object.keys(await loadMem(b.id)).length) n++; setOthers(n > 1); }); }, [id]);
   const [work, setWork] = useState<Work | null>(null);
   const [state, setState] = useState<"loading" | "missing" | "ok">("loading");
   const [mem, setMem] = useState<MemStore>({});
@@ -25,12 +77,11 @@ export default function Memoria() {
   const wait = useRateWait();
 
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("id");
     getWork(id).then(async (w) => {
       if (!w) { setState("missing"); return; }
       setWork(w); setMem(await loadMem(w.id)); setState("ok");
     });
-  }, []);
+  }, [id]);
 
   if (state === "loading") return <main><TopBar title={t("Memoria")} back="/libreria" backLabel={t("Libreria")} /><p className="mt-4 text-sm text-on-surface-variant">{t("Caricamento...")}</p></main>;
   if (state === "missing" || !work) return (
@@ -84,6 +135,7 @@ export default function Memoria() {
     <main>
       <TopBar title={t("Memoria")} sub={work.title} back="/libreria" backLabel={t("Libreria")}
         actions={<Link href={`/lettore?id=${work.id}`} aria-label={t("Torna a leggere")} className="icon-btn"><Icon name="book" /></Link>} />
+      {others && <p className="mb-2 mt-1 px-1 text-sm"><Link href="/memoria" className="font-semibold text-primary underline">{t("Memoria degli altri libri")}</Link></p>}
       <p className="banner mt-2 flex items-start gap-3">
         <Icon name="shield" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
         <span>{t("Hai letto fino al capitolo {n} di {total}. La scheda mostra solo ciò che hai letto fino a qui: il resto resta nascosto.", { n: current, total: work.chapters.length })}</span>
