@@ -175,6 +175,7 @@ export const EN: Record<string, string> = {
   "{n} capitoli analizzati": "{n} chapters analysed",
   "letto fino al cap. {n}": "read up to ch. {n}",
   "Memoria degli altri libri": "Memory of your other books",
+  "Vedi tutta la libreria": "See the whole library",
   "Interrotto. Quello fatto è salvato.": "Stopped. What was done is saved.",
   "Invia": "Send",
   "L'AI ha restituito una risposta vuota. Riprova, o prova un altro modello.": "The AI returned an empty answer. Try again, or try another model.",
