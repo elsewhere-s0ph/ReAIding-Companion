@@ -100,7 +100,7 @@ export default function Home() {
 
       {cont && (
         <section className="stagger mt-8 grid gap-3 sm:grid-cols-2">
-          <Link href={`/memoria?id=${cont.id}`} className="card card-lift flex items-center gap-4 hover:bg-surface-high">
+          <Link href="/memoria" className="card card-lift flex items-center gap-4 hover:bg-surface-high">
             <Blob icon="bulb" shape="burst" tone="tertiary" className="h-14 w-14" />
             <span><span className="block text-lg font-bold">{t("Memoria narrativa")}</span><span className="block text-sm text-on-surface-variant">{t("Personaggi, luoghi e misteri finora")}</span></span>
           </Link>
