@@ -1,0 +1,65 @@
+apply plugin: 'com.android.application'
+
+// Versione guidata dall'ambiente: versionCode sempre crescente (github.run_number),
+// versionName dal package.json (push) o dal tag (release).
+def vc = Integer.parseInt(System.getenv("APP_VERSION_CODE") ?: "1")
+def vn = System.getenv("APP_VERSION_NAME") ?: "1.0.0"
+
+android {
+    namespace = "studio.littleelsewhere.reaidingcompanion"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "studio.littleelsewhere.reaidingcompanion"
+        minSdk = 22
+        targetSdk = 34
+        versionCode = vc
+        versionName = vn
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (System.getenv("KS_PATH")) {
+                storeFile = file(System.getenv("KS_PATH"))
+                storePassword = System.getenv("KS_STORE_PASSWORD")
+                keyAlias = System.getenv("KS_KEY_ALIAS")
+                keyPassword = System.getenv("KS_KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled = false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            if (System.getenv("KS_PATH")) {
+                signingConfig = signingConfigs.release
+            }
+        }
+    }
+}
+
+repositories {
+    flatDir {
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', '../capacitor-cordova-android-plugins/src/main/jniLibs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:1.6.1"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:1.2.0"
+    implementation "androidx.core:core-splashscreen:1.0.1"
+    implementation "androidx.work:work-runtime:2.9.0"
+    implementation project(':capacitor-android')
+    implementation project(':capacitor-cordova-android-plugins')
+    testImplementation "junit:junit:4.13.2"
+    androidTestImplementation "androidx.test.ext:junit:1.1.5"
+    androidTestImplementation "androidx.test.espresso:espresso-core:3.5.1"
+}
+
+apply from: 'capacitor.build.gradle'
