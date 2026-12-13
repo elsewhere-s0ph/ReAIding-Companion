@@ -29,10 +29,12 @@ There is no backend: the app is a static site, your library lives in your browse
 - **Local-first library**: EPUB and MOBI import, covers, reading position and bookmarks, stored in IndexedDB.
 - **Built-in reader**: themes and font settings, search within the chapters you have read, bookmarks.
 - **Bring your own AI (BYOK)**: Anthropic, OpenAI, Google Gemini, Groq, or any OpenAI-compatible endpoint (custom base URL). Keys stay on your device.
+- **Backup providers** (optional): put several providers in order; the app moves to the next one **only** when the previous one has used up its daily quota. Paid providers need an explicit confirmation.
 - **On-device AI**: run a small model in the browser with WebGPU (WebLLM), no key and no network after download.
 - **Chat with history** and a **story memory** (characters, places, objects, mysteries, events) with a **short summary for every chapter**, so the AI can answer questions about the whole story read so far.
 - **Automatic memory** (optional, off by default): updates the memory in the background as you finish chapters.
-- **Italian and English** UI; the AI answers in the language of your question.
+- **Italian and English** UI (or *Auto*, following your phone); the AI answers in the language of your question.
+- **Light, dark or automatic theme**, a **settings backup** file (it never contains API keys) and an **update check** for the installed app.
 - **Offline and installable**: service worker with precache and a user-controlled update prompt.
 - **File backup and restore** (JSON). Google Drive sync is implemented but currently disabled (*coming soon*).
 - Free, no ads, no account.
@@ -52,13 +54,14 @@ There is no backend: the app is a static site, your library lives in your browse
 | Cloud (BYOK) | Anthropic, OpenAI, Google Gemini, Groq, OpenAI-compatible | You enter your own key; browser CORS support depends on the provider |
 | On-device | Llama 3.2 1B, Qwen3 1.7B, Llama 3.2 3B, Qwen3 4B (via WebLLM) | Needs WebGPU and enough memory; one-time download |
 
-Free provider plans have per-minute and per-day request limits. When the per-minute limit is hit, the app shows a countdown and resumes by itself; if the daily quota is used up it stops with a clear message, and everything already analysed stays saved.
+Free provider plans have per-minute and per-day request limits. When the per-minute limit is hit, the app shows a countdown and resumes by itself; if the daily quota is used up it moves to your next backup provider, or stops with a clear message, and everything already analysed stays saved.
 
 ## Privacy
 
 - Books, chats, notes and settings are stored locally (IndexedDB / localStorage).
 - There is no analytics and no server of ours. Requests go straight from your browser to the AI provider you choose.
-- Your API key is never uploaded, never synced and never included in backups.
+- Your API key is never uploaded, never synced and never included in backups (including the settings backup file).
+- If you set up backup providers, the passages sent with your questions can reach them too, but only after the previous provider has used up its daily quota.
 - The optional Google script is loaded only if you use Drive sync.
 - See the in-app Privacy and Terms pages. Use it only with books you have the right to read and use; DRM is not removed.
 
@@ -98,7 +101,7 @@ public/     Manifest, icons, screenshots, service worker (sw.js), _headers
 
 Notes:
 - UI strings are written in Italian and translated through `lib/i18n-en.ts` (keyed by the Italian text).
-- `lib/legal.ts` holds publisher, contact, public links and the `DRIVE_SYNC_ENABLED` switch.
+- `lib/legal.ts` holds publisher, contact, public links, the `DRIVE_SYNC_ENABLED` switch and the `APP_VERSION` shown in the app (update it on every release).
 - Google Drive sync uses the `drive.appdata` scope only (a hidden app folder); it needs an OAuth client ID set in `lib/googleConfig.ts`.
 
 ## Deployment
@@ -137,10 +140,12 @@ Non c'è un backend: l'app è un sito statico, la libreria resta nel tuo browser
 - **Libreria locale**: importazione EPUB e MOBI, copertine, punto di lettura e segnalibri, salvati in IndexedDB.
 - **Lettore integrato**: temi e impostazioni del testo, ricerca nei capitoli letti, segnalibri.
 - **Porta la tua AI (BYOK)**: Anthropic, OpenAI, Google Gemini, Groq o qualsiasi endpoint compatibile OpenAI (base URL personalizzato). Le chiavi restano sul tuo dispositivo.
+- **Provider di riserva** (facoltativi): metti più provider in ordine; l'app passa al successivo **solo** quando il precedente ha finito la quota del giorno. I provider a pagamento richiedono una conferma esplicita.
 - **AI sul dispositivo**: un modello piccolo nel browser con WebGPU (WebLLM), senza chiave e senza rete dopo il download.
 - **Chat con cronologia** e **memoria della storia** (personaggi, luoghi, oggetti, misteri, eventi) con un **breve riassunto per ogni capitolo**, così l'AI può rispondere a domande sull'intera storia letta finora.
 - **Memoria automatica** (opzionale, spenta di default): aggiorna la memoria in background mentre finisci i capitoli.
-- Interfaccia in **italiano e inglese**; l'AI risponde nella lingua della tua domanda.
+- Interfaccia in **italiano e inglese** (o *Auto*, come il telefono); l'AI risponde nella lingua della tua domanda.
+- **Tema chiaro, scuro o automatico**, un file di **backup delle impostazioni** (non contiene mai le chiavi API) e il **controllo degli aggiornamenti** per l'app installata.
 - **Offline e installabile**: service worker con precache e aggiornamento deciso dall'utente.
 - **Backup e ripristino su file** (JSON). La sincronizzazione con Google Drive è implementata ma al momento disattivata (*in arrivo*).
 - Gratuita, senza pubblicità e senza account.
@@ -160,13 +165,14 @@ Non c'è un backend: l'app è un sito statico, la libreria resta nel tuo browser
 | Cloud (BYOK) | Anthropic, OpenAI, Google Gemini, Groq, compatibile OpenAI | Inserisci la tua chiave; il CORS dal browser dipende dal provider |
 | Sul dispositivo | Llama 3.2 1B, Qwen3 1.7B, Llama 3.2 3B, Qwen3 4B (tramite WebLLM) | Servono WebGPU e memoria sufficiente; download una tantum |
 
-I piani gratuiti dei provider hanno limiti di richieste al minuto e al giorno. Se si raggiunge il limite al minuto, l'app mostra un conto alla rovescia e riprende da sola; se la quota del giorno è finita si ferma con un messaggio chiaro, e quanto già analizzato resta salvato.
+I piani gratuiti dei provider hanno limiti di richieste al minuto e al giorno. Se si raggiunge il limite al minuto, l'app mostra un conto alla rovescia e riprende da sola; se la quota del giorno è finita passa al provider di riserva successivo, oppure si ferma con un messaggio chiaro, e quanto già analizzato resta salvato.
 
 ## Privacy
 
 - Libri, chat, note e impostazioni sono salvati in locale (IndexedDB / localStorage).
 - Nessuna analitica e nessun nostro server. Le richieste vanno direttamente dal tuo browser al provider AI che scegli.
-- La tua chiave API non viene mai caricata, sincronizzata o inclusa nei backup.
+- La tua chiave API non viene mai caricata, sincronizzata o inclusa nei backup (compreso il file di backup delle impostazioni).
+- Se configuri dei provider di riserva, i passaggi inviati con le tue domande possono arrivare anche a loro, ma solo dopo che il provider precedente ha finito la quota del giorno.
 - Lo script Google opzionale viene caricato solo se usi la sincronizzazione con Drive.
 - Vedi le pagine Privacy e Condizioni nell'app. Usala solo con libri che hai il diritto di leggere e usare; il DRM non viene rimosso.
 
@@ -206,7 +212,7 @@ public/     Manifest, icone, screenshot, service worker (sw.js), _headers
 
 Note:
 - Le stringhe dell'interfaccia sono scritte in italiano e tradotte tramite `lib/i18n-en.ts` (chiave = testo italiano).
-- `lib/legal.ts` contiene editore, contatto, link pubblici e l'interruttore `DRIVE_SYNC_ENABLED`.
+- `lib/legal.ts` contiene editore, contatto, link pubblici, l'interruttore `DRIVE_SYNC_ENABLED` e la `APP_VERSION` mostrata nell'app (da aggiornare a ogni release).
 - La sincronizzazione con Drive usa solo lo scope `drive.appdata` (cartella nascosta dell'app) e richiede un ID client OAuth in `lib/googleConfig.ts`.
 
 ## Pubblicazione
