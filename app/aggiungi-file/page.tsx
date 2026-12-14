@@ -1,11 +1,12 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { parseEpub, parseMobi, type Parsed } from "@/lib/parsers";
 import { saveWork } from "@/lib/library";
 import Cover from "../copertina";
 import { Icon, TopBar } from "../ui";
 import { t } from "@/lib/i18n";
+import { takeSharedFile } from "@/lib/sharebook";
 
 export default function AggiungiFile() {
   const [p, setP] = useState<Parsed | null>(null);
@@ -27,6 +28,14 @@ export default function AggiungiFile() {
       setMsg({ ok: false, text: t("Non riesco a leggere questo file. Se arriva da un negozio potrebbe avere protezione DRM: in quel caso non posso aprirlo.") });
     }
   }
+
+  // Il libro arrivato dall'esterno (app Android: "Apri con" o condivisione)
+  useEffect(() => {
+    const grab = () => { const f = takeSharedFile(); if (f) onFile(f); };
+    grab();
+    window.addEventListener("rc-shared", grab);
+    return () => window.removeEventListener("rc-shared", grab);
+  }, []);
 
   // Lo Spoiler Shield lavora per capitolo: con pochi capitoli giganti protegge meno
   function avvisoCapitoli(): string | null {

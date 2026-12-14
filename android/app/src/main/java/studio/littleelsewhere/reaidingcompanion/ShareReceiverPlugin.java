@@ -47,18 +47,14 @@ public class ShareReceiverPlugin extends Plugin {
       if (uris != null && !uris.isEmpty()) pending = readUri(uris.get(0), "send");
     } else if (Intent.ACTION_VIEW.equals(action)) {
       Uri uri = intent.getData();
-      if (uri != null) {
-        JSObject o = new JSObject();
-        o.put("kind", "view");
-        o.put("uri", uri.toString());
-        pending = o;
-      }
+      // Come per ACTION_SEND: legge subito il file in base64, così il JS lo tratta
+      // come un libro condiviso qualunque sia l'azione di avvio.
+      if (uri != null) pending = readUri(uri, "view");
     }
   }
 
   // Il JS chiama takePendingShare() all'avvio e dopo ogni resume:
-  // risposta { none: true }, oppure { kind: "send", name, type, base64 },
-  // oppure { kind: "view", uri }.
+  // risposta { none: true }, oppure { kind: "send" o "view", name, type, base64 }.
   @PluginMethod
   public void takePendingShare(PluginCall call) {
     JSObject out = new JSObject();

@@ -1,6 +1,6 @@
 import "./globals.css";
 import type { Metadata, Viewport } from "next";
-import { RegisterSW } from "./pwa";
+import { RegisterSW, ShareReceiver } from "./pwa";
 import AppShell from "./appshell";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
@@ -41,6 +41,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       </head>
       <body className="min-h-dvh">
         <RegisterSW />
+        <ShareReceiver />
         <AppShell>{children}</AppShell>
       </body>
     </html>

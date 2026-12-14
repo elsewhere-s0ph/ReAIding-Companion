@@ -1,7 +1,9 @@
 "use client";
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { t } from "@/lib/i18n";
 import { installDownloadsBridge } from "@/lib/savefile";
+import { putSharedFile } from "@/lib/sharebook";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -69,6 +71,42 @@ export function InstallButton() {
     </div>
   );
   if (ios) return <p className="banner mt-6">{t("Per installarla: tocca Condividi, poi \"Aggiungi alla schermata Home\".")}</p>;
+  return null;
+}
+
+// Nell'app Android ritira il libro arrivato con "Apri con" o con una condivisione:
+// il plugin nativo lo tiene già pronto in memoria; lo converte in File e porta l'utente
+// su Aggiungi, dove vede l'anteprima e salva. Sul web non fa nulla.
+export function ShareReceiver() {
+  const router = useRouter();
+  useEffect(() => {
+    const take = async () => {
+      try {
+        const C = (window as any).Capacitor;
+        if (!(C && C.isNativePlatform && C.isNativePlatform())) return;
+        const P = C.Plugins && C.Plugins.ShareReceiver;
+        if (!P) return;
+        const r = await P.takePendingShare();
+        if (!r || r.none || !r.base64) return;
+        // Il nome può arrivare senza estensione: la si ricava dal tipo MIME
+        let name = r.name || "libro.epub";
+        const ty = String(r.type || "").toLowerCase();
+        if (!/\.(epub|mobi|azw3)$/i.test(name)) {
+          if (ty.includes("epub")) name += ".epub";
+          else if (ty.includes("mobipocket")) name += ".mobi";
+          else if (ty.includes("amazon")) name += ".azw3";
+        }
+        const bytes = Uint8Array.from(atob(r.base64), (c) => c.charCodeAt(0));
+        putSharedFile(new File([bytes], name, { type: r.type || "application/epub+zip" }));
+        window.dispatchEvent(new Event("rc-shared"));
+        router.push("/aggiungi-file");
+      } catch { /* niente in sospeso o plugin assente */ }
+    };
+    take(); // avvio a freddo: il plugin ha già letto l'intent
+    const onVis = () => { if (document.visibilityState === "visible") take(); }; // condivisione con l'app in background
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
   return null;
 }
 
