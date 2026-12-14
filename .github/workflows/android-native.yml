@@ -98,17 +98,19 @@ jobs:
           ./gradlew assembleRelease bundleRelease --no-daemon --stacktrace
       - name: Prepara i pacchetti
         run: |
-          mkdir -p out
-          cp android/app/build/outputs/apk/release/app-release.apk out/ReAIdingCompanion.apk
-          cp android/app/build/outputs/bundle/release/app-release.aab out/ReAIdingCompanion.aab
+          # MAI usare out/ come dir di staging: in ReAIding è l'export statico di Next (la webDir di Capacitor)
+          rm -rf packages
+          mkdir -p packages
+          cp android/app/build/outputs/apk/release/app-release.apk packages/ReAIdingCompanion.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab packages/ReAIdingCompanion.aab
       - name: Gate · verifica APK
-        run: node scripts/verify-apk.mjs out/ReAIdingCompanion.apk
+        run: node scripts/verify-apk.mjs packages/ReAIdingCompanion.apk
       - name: Rimuovi il keystore dal workspace
         if: always()
         run: shred -u android/release.keystore 2>/dev/null || rm -f android/release.keystore
       - uses: actions/upload-artifact@v4
         with:
           name: ReAIdingCompanion-capacitor
-          path: out/
+          path: packages/
           retention-days: 30
           if-no-files-found: error

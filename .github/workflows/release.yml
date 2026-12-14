@@ -101,11 +101,13 @@ jobs:
           ./gradlew assembleRelease --no-daemon --stacktrace
       - name: Prepara i pacchetti
         run: |
-          mkdir -p out
-          cp android/app/build/outputs/apk/release/app-release.apk out/ReAIdingCompanion.apk
-          (cd out && sha256sum ReAIdingCompanion.apk > SHA256SUMS.txt)
+          # MAI usare out/ come dir di staging: in ReAIding è l'export statico di Next (la webDir di Capacitor)
+          rm -rf packages
+          mkdir -p packages
+          cp android/app/build/outputs/apk/release/app-release.apk packages/ReAIdingCompanion.apk
+          (cd packages && sha256sum ReAIdingCompanion.apk > SHA256SUMS.txt)
       - name: Gate · verifica APK
-        run: node scripts/verify-apk.mjs out/ReAIdingCompanion.apk
+        run: node scripts/verify-apk.mjs packages/ReAIdingCompanion.apk
       - name: Rimuovi il keystore dal workspace
         if: always()
         run: shred -u android/release.keystore 2>/dev/null || rm -f android/release.keystore
@@ -114,5 +116,5 @@ jobs:
         with:
           tag_name: ${{ github.event.release.tag_name || inputs.tag }}
           files: |
-            out/ReAIdingCompanion.apk
-            out/SHA256SUMS.txt
+            packages/ReAIdingCompanion.apk
+            packages/SHA256SUMS.txt
