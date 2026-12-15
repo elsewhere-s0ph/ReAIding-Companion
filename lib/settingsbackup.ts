@@ -48,7 +48,10 @@ export async function importSettings(file: File): Promise<{ ok: boolean; text: s
       if (id && lk && typeof lk === "object") wr("rc_look_" + id, JSON.stringify(lk));
     }
   }
+  // grandezza null nel file = mai personalizzata all'export (default 18): si azzera anche
+  // la scelta attuale, altrimenti resta una grandezza vecchia invece di tornare al default
   if (typeof s.font === "number" && s.font >= 14 && s.font <= 30) wr("rc_font", String(s.font));
+  else if (s.font === null) wr("rc_font", null);
   if (typeof s.autoMemory === "boolean") wr("rc_automem", s.autoMemory ? "1" : "0");
   let skippedPaid = false;
   const ai = s.ai;

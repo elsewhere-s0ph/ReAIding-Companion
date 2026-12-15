@@ -109,11 +109,15 @@ export default function Lettore() {
       const g = loadLook(work.id); setLook(g.look); setOwn(false);
     }
   }
-  // Reset totale: default generale per tutti, via anche l'aspetto di questo libro
+  // Reset totale: default generale per tutti, via anche l'aspetto di questo libro.
+  // La Dimensione sta nello stesso pannello Aa: anche lei torna al default (via rc_font),
+  // altrimenti resta una grandezza scelta chissà quando.
   function resetLook() {
     if (work) { try { localStorage.removeItem(lookKey(work.id)); } catch { /* ignora */ } }
     setOwn(false); setLook(DEF_LOOK);
     try { localStorage.setItem("rc_reader", JSON.stringify(DEF_LOOK)); } catch { /* ignora */ }
+    try { localStorage.removeItem("rc_font"); } catch { /* ignora */ }
+    setSize(18);
   }
 
   // Dopo un cambio di capitolo: vai al punto richiesto (segnalibro, risultato di ricerca) oppure in cima
