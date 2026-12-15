@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "node scripts/fetch-fonts.mjs && next dev",
     "fonts": "node scripts/fetch-fonts.mjs",
+    "postinstall": "node scripts/fetch-fonts.mjs",
+    "prepare": "node scripts/fetch-fonts.mjs",
     "build": "node scripts/fetch-fonts.mjs && next build",
     "check": "node scripts/check.mjs",
     "icons": "node scripts/gen-android-icons.mjs",

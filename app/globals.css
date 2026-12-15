@@ -175,6 +175,12 @@
   .loader { animation: spin 2.4s linear infinite, breathe 1.2s var(--spring) infinite alternate; }
 }
 
+/* Lettore: spazio tra i paragrafi. Le classi rc-para-* stanno sul contenitore del
+   testo, così i paragrafi non vengono ricostruiti quando cambi l'aspetto (lo slider
+   dell'interlinea resta fluido anche sui capitoli lunghi) */
+.rc-text p { margin-bottom: 1.1em; }
+.rc-text.rc-para-compact p { margin-bottom: 0.65em; }
+.rc-text.rc-para-airy p { margin-bottom: 1.7em; }
 /* Lettore: testo giustificato con sillabazione */
 .rc-justify { text-align: justify; hyphens: auto; -webkit-hyphens: auto; }
 

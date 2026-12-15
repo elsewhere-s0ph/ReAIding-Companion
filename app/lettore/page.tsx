@@ -32,16 +32,16 @@ const THEMES: Record<string, { bg: string; fg: string } | null> = {
 // Caratteri del lettore: Literata, Atkinson Hyperlegible e OpenDyslexic sono
 // self-hosted in public/fonts (li scarica scripts/fetch-fonts.mjs prima del build).
 const FONTS: Record<Look["font"], { stack: string; label: string }> = {
-  serif: { stack: 'Georgia, "Times New Roman", serif', label: "Con grazie" },
-  sans: { stack: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', label: "Senza grazie" },
+  serif: { stack: 'Georgia, "Times New Roman", serif', label: "Georgia" },
+  sans: { stack: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', label: "Sistema" },
   literata: { stack: '"Literata", Georgia, serif', label: "Literata" },
   atkinson: { stack: '"Atkinson Hyperlegible", system-ui, sans-serif', label: "Atkinson Hyperlegible" },
   dyslexic: { stack: '"OpenDyslexic", "Atkinson Hyperlegible", system-ui, sans-serif', label: "OpenDyslexic" },
 };
-// Larghezza della colonna di lettura (in "ch": la larghezza dello zero del carattere)
-const WIDTHS: Record<Look["width"], string> = { narrow: "52ch", normal: "68ch", wide: "80ch" };
-// Spazio tra i paragrafi
-const PARAS: Record<Look["para"], string> = { compact: "mb-[0.65em]", normal: "mb-[1.1em]", airy: "mb-[1.7em]" };
+// Larghezza della colonna di lettura. Il "ch" segue la dimensione del carattere, la
+// percentuale fa sentire l'opzione anche su telefono: una colonna fissa di 52ch a 18px
+// è ~470px, sempre più larga dello schermo, e non si vedeva mai il cambio.
+const WIDTHS: Record<Look["width"], string> = { narrow: "min(82%, 36ch)", normal: "min(100%, 68ch)", wide: "min(100%, 84ch)" };
 
 // Ogni libro può ricordare un aspetto suo (rc_look_<id>); per tutti gli altri (e per
 // i libri nuovi) vale il default generale rc_reader.
@@ -90,10 +90,12 @@ export default function Lettore() {
     });
     try { const s = Number(localStorage.getItem("rc_font")); if (s >= 14 && s <= 30) setSize(s); } catch { /* ignora */ }
   }, []);
-  function changeLook(p: Partial<Look>) {
-    const l = { ...look, ...p }; setLook(l);
+  function saveLook(l: Look) {
     // con "solo per questo libro" attivo l'aspetto si salva sul libro, non sul default
     try { localStorage.setItem(own && work ? lookKey(work.id) : "rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
+  }
+  function changeLook(p: Partial<Look>) {
+    const l = { ...look, ...p }; setLook(l); saveLook(l);
   }
   // Interruttore "solo per questo libro": copia l'aspetto attuale nel ricordo del libro,
   // o lo cancella per tornare a quello generale
@@ -107,7 +109,12 @@ export default function Lettore() {
       const g = loadLook(work.id); setLook(g.look); setOwn(false);
     }
   }
-  function resetLook() { changeLook({ ...DEF_LOOK }); }
+  // Reset totale: default generale per tutti, via anche l'aspetto di questo libro
+  function resetLook() {
+    if (work) { try { localStorage.removeItem(lookKey(work.id)); } catch { /* ignora */ } }
+    setOwn(false); setLook(DEF_LOOK);
+    try { localStorage.setItem("rc_reader", JSON.stringify(DEF_LOOK)); } catch { /* ignora */ }
+  }
 
   // Dopo un cambio di capitolo: vai al punto richiesto (segnalibro, risultato di ricerca) oppure in cima
   useEffect(() => {
@@ -123,6 +130,10 @@ export default function Lettore() {
 
   const chunks = useMemo(() => (open && work ? chunkWork(work) : []), [open, work]);
   const chapter = work?.chapters.find((c) => c.n === n);
+  // I paragrafi non dipendono dall'aspetto (font, righi e spaziature stanno sul
+  // contenitore): cambiarli non li ricostruisce, e trascinare l'interlinea resta
+  // fluido anche sui capitoli lunghi
+  const parags = useMemo(() => chapter?.text.split(/\n+/).map((p, i) => <p key={i}>{hl ? p.split(new RegExp(`(${esc(hl)})`, "i")).map((x, k) => (k % 2 ? <mark key={k} className="rounded bg-tertiary-container px-0.5 text-on-tertiary-container">{x}</mark> : x)) : p}</p>), [chapter, hl]);
 
   function go(next: number, to?: { y?: number; find?: boolean }) {
     if (!work || next < 1 || next > work.chapters.length) return;
@@ -162,7 +173,7 @@ export default function Lettore() {
     setBms(next); saveBm(work.id, next); setNote(t("Segnalibro aggiunto."));
   }
   function removeBookmark(id: string) { if (!work) return; const next = markDeleted(bms, id); setBms(next); saveBm(work.id, next); }
-  const toggle = (p: "aa" | "find" | "bm") => { setPanel(panel === p ? null : p); setNote(""); };
+  const toggle = (p: "aa" | "find" | "bm") => { if (panel === "aa") saveLook(look); setPanel(panel === p ? null : p); setNote(""); };
 
   if (state === "loading") return <main><TopBar title={t("Lettore")} back="/libreria" backLabel={t("Libreria")} /><p className="mt-4 text-sm text-on-surface-variant">{t("Caricamento...")}</p></main>;
   if (state === "missing" || !work || !chapter) return (
@@ -199,7 +210,7 @@ export default function Lettore() {
             <div><p className="mb-2 text-sm font-bold">{t("Carattere")}</p><div className="flex flex-wrap gap-2">
               {(["serif", "sans", "literata", "atkinson", "dyslexic"] as const).map((k) => <button key={k} onClick={() => changeLook({ font: k })} aria-pressed={look.font === k} className={chip(look.font === k)}>{t(FONTS[k].label)}</button>)}</div></div>
             <div><div className="mb-1 flex items-center justify-between"><p className="text-sm font-bold">{t("Interlinea")}</p><span className="text-sm text-on-surface-variant">{look.lh.toFixed(2)}</span></div>
-              <input type="range" min={1.3} max={2.3} step={0.05} value={look.lh} onChange={(e) => changeLook({ lh: Number(e.target.value) })} aria-label={t("Interlinea")} className="w-full accent-[rgb(var(--c-primary))]" /></div>
+              <input type="range" min={1.3} max={2.3} step={0.05} value={look.lh} onChange={(e) => setLook((cur) => ({ ...cur, lh: Number(e.target.value) }))} onPointerUp={() => saveLook(look)} onKeyUp={() => saveLook(look)} onBlur={() => saveLook(look)} aria-label={t("Interlinea")} className="w-full accent-[rgb(var(--c-primary))]" /></div>
             <div><p className="mb-2 text-sm font-bold">{t("Larghezza")}</p><div className="flex flex-wrap gap-2">
               {([["narrow", "Stretta"], ["normal", "Normale"], ["wide", "Ampia"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ width: k })} aria-pressed={look.width === k} className={chip(look.width === k)}>{t(l)}</button>)}</div></div>
             <div><p className="mb-2 text-sm font-bold">{t("Allineamento")}</p><div className="flex flex-wrap gap-2">
@@ -251,8 +262,8 @@ export default function Lettore() {
       )}
       <article ref={articleRef} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
         <h2 className="text-[1.9rem] font-bold leading-tight" style={{ fontFamily: FONTS[look.font].stack }}>{chapter.title}</h2>
-        <div className={`mt-5 ${look.justify ? "rc-justify" : ""}`} style={{ fontFamily: FONTS[look.font].stack, fontSize: size, lineHeight: look.lh }}>
-          {chapter.text.split(/\n+/).map((p, i) => <p key={i} className={PARAS[look.para]}>{hl ? p.split(new RegExp(`(${esc(hl)})`, "i")).map((x, k) => (k % 2 ? <mark key={k} className="rounded bg-tertiary-container px-0.5 text-on-tertiary-container">{x}</mark> : x)) : p}</p>)}
+        <div className={`mt-5 rc-text rc-para-${look.para} ${look.justify ? "rc-justify" : ""}`} style={{ fontFamily: FONTS[look.font].stack, fontSize: size, lineHeight: look.lh }}>
+          {parags}
         </div>
         <div className="mt-10 flex flex-wrap justify-between gap-3">
           <button onClick={() => go(n - 1)} disabled={n <= 1} className="btn btn-outlined"><Icon name="prev" className="h-5 w-5" />{t("Precedente")}</button>

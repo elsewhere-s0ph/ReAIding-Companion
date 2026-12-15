@@ -451,4 +451,5 @@ export const EN: Record<string, string> = {
   "Solo per questo libro": "Only for this book",
   "Questo libro ricorda il suo aspetto; gli altri libri usano quello generale.": "This book keeps its own look; the other books use the general one.",
   "Ripristina aspetto predefinito": "Reset to the default look",
+  "Sistema": "System",
 };
