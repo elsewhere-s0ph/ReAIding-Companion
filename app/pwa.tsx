@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { t } from "@/lib/i18n";
 import { installDownloadsBridge } from "@/lib/savefile";
 import { putSharedFile } from "@/lib/sharebook";
+import { appEnv, selfUpdatePlugin } from "@/lib/appenv";
+import { bgChecksOn } from "@/lib/selfupdate";
 
 const base = process.env.NEXT_PUBLIC_BASE_PATH || "";
 
@@ -104,6 +106,30 @@ export function ShareReceiver() {
     };
     take(); // avvio a freddo: il plugin ha già letto l'intent
     const onVis = () => { if (document.visibilityState === "visible") take(); }; // condivisione con l'app in background
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, []);
+  return null;
+}
+
+// Nell'app Android: se hai toccato la notifica di aggiornamento, apre "Info e aggiornamenti"
+// e fa subito il controllo; tiene i controlli in background se li hai attivati nelle opzioni.
+export function NativeSelfUpdate() {
+  useEffect(() => {
+    if (appEnv() !== "native") return;
+    const P = selfUpdatePlugin();
+    if (!P) return;
+    if (bgChecksOn()) P.scheduleBackgroundChecks().catch(() => {});
+    const openUpd = () => {
+      P.consumeOpenUpdateFlag().then((r: any) => {
+        if (!r || !r.open) return;
+        window.dispatchEvent(new CustomEvent("rc-open-acc", { detail: "rc_acc_info" }));
+        try { document.getElementById("rc_acc_info")?.scrollIntoView({ block: "start" }); } catch { /* ignora */ }
+        setTimeout(() => window.dispatchEvent(new Event("rc-check-update")), 400);
+      }).catch(() => {});
+    };
+    openUpd();
+    const onVis = () => { if (document.visibilityState === "visible") openUpd(); };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);

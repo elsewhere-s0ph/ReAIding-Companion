@@ -1,4 +1,6 @@
 // Dati che compaiono nelle pagine Privacy e Condizioni. Modificali qui.
+import pkg from "../package.json";
+
 export const LEGAL_UPDATED = "20 ottobre 2026";
 export const LEGAL_UPDATED_EN = "20 October 2026";
 // Nome di chi pubblica l'app (titolare). Se lo lasci vuoto compare "lo sviluppatore dell'app".
@@ -15,5 +17,6 @@ export const LANDING_URL = "https://reaiding-home.pages.dev/";
 // Sincronizzazione Google Drive: false = mostra "Presto disponibile" in Backup (rimettere true quando Google approva l'app)
 export const DRIVE_SYNC_ENABLED = false;
 
-// Versione mostrata in "Info e aggiornamenti". Aggiornala a ogni release.
-export const APP_VERSION = "1.0-beta3";
+// Versione mostrata in "Info e aggiornamenti": letta da package.json a ogni build,
+// così bump e release la aggiornano da sole (nell'app Android vale la versione installata, riportata dal plugin).
+export const APP_VERSION: string = pkg.version;

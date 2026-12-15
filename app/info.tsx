@@ -5,6 +5,8 @@ import { chooseLang, getLang, getLangPref, t } from "@/lib/i18n";
 import { getThemePref, setThemePref, type ThemePref } from "@/lib/theme";
 import { exportSettings, importSettings } from "@/lib/settingsbackup";
 import { saveFile } from "@/lib/savefile";
+import { appEnv, selfUpdatePlugin, type Env } from "@/lib/appenv";
+import { checkNativeRelease, installNativeUpdate, bgChecksOn, setBgChecks, type NativeRelease } from "@/lib/selfupdate";
 import { faqEn, faqIt } from "./faq";
 
 // Due accordion della home: Domande frequenti e Info e aggiornamenti (versione, lingua, tema, aggiornamenti, backup impostazioni).
@@ -24,9 +26,15 @@ function Accordion({ icon, title, children, memo }: { icon: string; title: strin
     return () => { opened.delete(memo); };
   }, [memo]);
   useEffect(() => { if (open) opened.add(memo); else opened.delete(memo); }, [open, memo]);
+  useEffect(() => {
+    // la notifica di aggiornamento dell'app Android apre questo riquadro
+    const openMe = (e: Event) => { if ((e as CustomEvent).detail === memo) setOpen(true); };
+    window.addEventListener("rc-open-acc", openMe);
+    return () => window.removeEventListener("rc-open-acc", openMe);
+  }, [memo]);
   const toggle = () => setOpen((o) => !o);
   return (
-    <div className="rounded-[28px] bg-surface-container p-2">
+    <div id={memo} className="rounded-[28px] bg-surface-container p-2">
       <button type="button" aria-expanded={open} aria-controls={id} onClick={toggle} className="flex w-full items-center gap-4 rounded-[22px] p-3 text-left">
         <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-primary-container text-on-primary-container">{svg(icon)}</span>
         <span className="flex-1 text-lg font-bold">{title}</span>
@@ -45,7 +53,7 @@ function Seg<T extends string>({ value, options, onPick, label }: { value: T; op
   );
 }
 
-type Check = "idle" | "busy" | "latest" | "found" | "offline" | "unsupported";
+type Check = "idle" | "busy" | "latest" | "found" | "offline" | "unsupported" | "error";
 async function checkUpdate(): Promise<Check> {
   if (!("serviceWorker" in navigator)) return "unsupported";
   const reg = await navigator.serviceWorker.getRegistration();
@@ -69,19 +77,62 @@ function InfoBody() {
   const [lang, setLang] = useState<"auto" | "it" | "en">("auto");
   const [mode, setMode] = useState("");
   const [chk, setChk] = useState<Check>("idle");
+  const [env, setEnv] = useState<Env | null>(null);
+  const [installed, setInstalled] = useState(APP_VERSION);
+  const [rel, setRel] = useState<NativeRelease | null>(null);
+  const [prog, setProg] = useState(-1);
+  const [busyInst, setBusyInst] = useState(false);
+  const [upd, setUpd] = useState<{ ok: boolean; text: string } | null>(null);
+  const [bgOn, setBgOn] = useState(false);
+  const [bgMsg, setBgMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const file = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     setTheme(getThemePref()); setLang(getLangPref());
-    const standalone = window.matchMedia("(display-mode: standalone)").matches || (navigator as any).standalone;
-    setMode(standalone ? t("App installata") : t("Browser"));
+    const e = appEnv(); setEnv(e);
+    setMode(e === "native" ? t("App Android (APK)") : e === "pwa" ? t("App installata (PWA)") : t("Browser"));
+    if (e === "native") selfUpdatePlugin()?.getInstalledVersion?.().then((v: any) => { if (v && v.version) setInstalled(String(v.version)); }).catch(() => {});
+    setBgOn(bgChecksOn());
     const u = () => { setLang(getLangPref()); tick((n) => n + 1); };
-    window.addEventListener("rc-lang", u); return () => window.removeEventListener("rc-lang", u);
+    const chk = () => { if (appEnv() === "native") controllaNative(); else controlla(); };
+    window.addEventListener("rc-lang", u);
+    window.addEventListener("rc-check-update", chk);
+    return () => { window.removeEventListener("rc-lang", u); window.removeEventListener("rc-check-update", chk); };
   }, []);
 
-  async function controlla() { setChk("busy"); setChk(await checkUpdate()); }
+  async function controlla() { if (appEnv() === "native") return controllaNative(); setChk("busy"); setChk(await checkUpdate()); }
   async function aggiornaOra() { const reg = await navigator.serviceWorker.getRegistration(); reg?.waiting?.postMessage({ type: "SKIP_WAITING" }); }
+  async function controllaNative() {
+    setChk("busy"); setRel(null); setProg(-1); setUpd(null);
+    const r = await checkNativeRelease(installed);
+    if (r === "latest") { setChk("latest"); return; }
+    if (r === "offline") { setChk("offline"); return; }
+    if (r === "error") { setChk("error"); return; }
+    setRel(r); setChk("found");
+  }
+  async function installa() {
+    if (!rel) return;
+    setBusyInst(true); setProg(0);
+    try {
+      const r = await installNativeUpdate(rel, (p) => setProg(p));
+      setUpd(r === "need-permission"
+        ? { ok: true, text: t("Consenti all'app di installare aggiornamenti dalla schermata che si apre, poi torna qui e riprova.") }
+        : { ok: true, text: t("Scaricato e verificato. Conferma l'installazione nella schermata di Android.") });
+    } catch (e: any) {
+      setUpd(e?.message === "no-sha"
+        ? { ok: false, text: t("Non riesco a verificare l'integrità del file: scarica l'APK dalla pagina della release.") }
+        : { ok: false, text: t("Aggiornamento non riuscito. Riprova o scarica l'APK dalla pagina della release.") });
+    } finally { setBusyInst(false); setProg(-1); }
+  }
+  async function toggleBg(on: boolean) {
+    setBgOn(on); setBgMsg(null);
+    try {
+      const P = selfUpdatePlugin();
+      if (on) { await P.requestNotificationPermission(); await P.scheduleBackgroundChecks(); setBgChecks(true); setBgMsg({ ok: true, text: t("Attivi: controllo ogni 12 ore.") }); }
+      else { await P.cancelBackgroundChecks(); setBgChecks(false); setBgMsg({ ok: true, text: t("Disattivati.") }); }
+    } catch { setBgOn(!on); setBgMsg({ ok: false, text: t("Non riesco a cambiare l'impostazione. Riprova.") }); }
+  }
   async function scarica() {
     try {
       await saveFile("reaiding-impostazioni.json", exportSettings());
@@ -101,7 +152,7 @@ function InfoBody() {
     <div className="mt-3 rounded-[24px] bg-surface-lowest p-5">
       <div className={row}>
         <span className={lab}>{t("Versione")}</span>
-        <span className="text-sm text-on-surface-variant">{APP_VERSION} · {mode}</span>
+        <span className="text-sm text-on-surface-variant">{installed} · {mode}</span>
       </div>
       <div className={row}>
         <span className={lab}>{t("Lingua")}</span>
@@ -114,13 +165,36 @@ function InfoBody() {
       </div>
       <div className={row}>
         <span className={lab}>{t("Aggiornamenti")}</span>
-        <p className="text-sm text-on-surface-variant">{t("L'app si aggiorna da sola: quando c'è una versione nuova compare un avviso con il pulsante Aggiorna. Qui puoi controllare subito.")}</p>
+        {env !== "native" && <p className="text-sm text-on-surface-variant">{t("L'app si aggiorna da sola: quando c'è una versione nuova compare un avviso con il pulsante Aggiorna. Qui puoi controllare subito.")}</p>}
+        {env === "native" && <p className="text-sm text-on-surface-variant">{t("L'app Android si aggiorna con un nuovo APK: controlla l'ultima versione pubblicata su GitHub, la scarica e la installa sopra quella attuale. I tuoi dati restano al loro posto.")}</p>}
         <button onClick={controlla} disabled={chk === "busy"} className="btn btn-tonal btn-sm self-start">{chk === "busy" ? t("Controllo...") : t("Controlla aggiornamenti")}</button>
         {chk === "latest" && <p role="status" className="text-sm font-semibold text-primary">{t("Sei aggiornato all'ultima versione disponibile.")}</p>}
-        {chk === "found" && (<div role="status" className="space-y-2"><p className="text-sm font-semibold text-primary">{t("C'è una nuova versione.")}</p><button onClick={aggiornaOra} className="btn btn-filled btn-sm">{t("Aggiorna ora")}</button></div>)}
+        {chk === "found" && env !== "native" && (<div role="status" className="space-y-2"><p className="text-sm font-semibold text-primary">{t("C'è una nuova versione.")}</p><button onClick={aggiornaOra} className="btn btn-filled btn-sm">{t("Aggiorna ora")}</button></div>)}
+        {chk === "found" && env === "native" && rel && (
+          <div role="status" className="space-y-2">
+            <p className="text-sm font-semibold text-primary">{t("È disponibile la versione {v} (tu hai la {u}).", { v: rel.version, u: installed })}</p>
+            {prog >= 0 && <p className="text-sm text-on-surface-variant">{t("Download in corso... {n}%", { n: prog })}</p>}
+            <div className="flex flex-wrap items-center gap-3">
+              <button onClick={installa} disabled={busyInst || prog >= 0} className="btn btn-filled btn-sm">{t("Installa l'aggiornamento")}</button>
+              <a href={rel.notesUrl} target="_blank" rel="noreferrer" className="text-sm font-semibold text-primary underline">{t("Note della versione")}</a>
+            </div>
+          </div>
+        )}
         {chk === "offline" && <p role="status" className="text-sm text-on-surface-variant">{t("Non riesco a controllare: sei offline?")}</p>}
+        {chk === "error" && <p role="status" className="text-sm text-on-surface-variant">{t("Non riesco a controllare in questo momento. Riprova più tardi.")}</p>}
         {chk === "unsupported" && <p role="status" className="text-sm text-on-surface-variant">{t("Questo browser non supporta gli aggiornamenti automatici.")}</p>}
+        {upd && <p role={upd.ok ? "status" : "alert"} className={`text-sm ${upd.ok ? "text-on-surface-variant" : "banner-error"}`}>{upd.text}</p>}
       </div>
+      {env === "native" && (
+        <div className={row}>
+          <span className={lab}>{t("Controlli in background")}</span>
+          <label className="flex items-start gap-3">
+            <input type="checkbox" checked={bgOn} onChange={(e) => toggleBg(e.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-[rgb(var(--c-primary))]" />
+            <span className="text-sm text-on-surface-variant">{t("Controlla ogni 12 ore se è uscita una nuova versione e avisami con una notifica.")}</span>
+          </label>
+          {bgMsg && <p role="status" className={`text-sm ${bgMsg.ok ? "text-on-surface-variant" : "text-error"}`}>{bgMsg.text}</p>}
+        </div>
+      )}
       <div className={row}>
         <span className={lab}>{t("Backup delle impostazioni")}</span>
         <p className="text-sm text-on-surface-variant">{t("Salva in un file tema, lingua, preferenze del lettore, memoria automatica e scelta di provider e modelli. Le chiavi API non sono incluse. I libri hanno il loro backup nella sezione Backup.")}</p>
