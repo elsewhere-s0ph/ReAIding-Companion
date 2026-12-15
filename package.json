@@ -5,8 +5,9 @@
   "type": "module",
   "description": "reAIding companion: compagno di lettura AI che non fa spoiler (PWA + app Android via Capacitor)",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/fetch-fonts.mjs && next dev",
+    "fonts": "node scripts/fetch-fonts.mjs",
+    "build": "node scripts/fetch-fonts.mjs && next build",
     "check": "node scripts/check.mjs",
     "icons": "node scripts/gen-android-icons.mjs",
     "verify:apk": "node scripts/verify-apk.mjs"

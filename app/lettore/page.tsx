@@ -10,10 +10,34 @@ import { useRateWait } from "@/lib/ratewait";
 import { autoMemOn, autoUpdateMemory, useAutoMemStatus } from "@/lib/automem";
 import { t } from "@/lib/i18n";
 
-// Aspetto del testo (solo su questo dispositivo)
-type Look = { theme: "auto" | "light" | "sepia" | "dark"; font: "serif" | "sans"; lh: 1.5 | 1.75 | 2 };
-const DEF_LOOK: Look = { theme: "auto", font: "serif", lh: 1.75 };
-const THEMES: Record<string, { bg: string; fg: string } | null> = { auto: null, light: { bg: "#FFFFFF", fg: "#1B1B1B" }, sepia: { bg: "#F4ECD8", fg: "#433422" }, dark: { bg: "#121212", fg: "#E4E4E4" } };
+// Aspetto del testo. I campi aggiunti nel tempo si fondono con i default:
+// un salvataggio fatto da una versione vecchia resta valido.
+type Look = {
+  theme: "auto" | "light" | "sepia" | "sage" | "dark" | "oled";
+  font: "serif" | "sans" | "literata" | "atkinson" | "dyslexic";
+  lh: number;                                // interlinea
+  width: "narrow" | "normal" | "wide";      // larghezza della colonna
+  justify: boolean;                         // testo giustificato
+  para: "compact" | "normal" | "airy";       // spazio tra i paragrafi
+};
+const DEF_LOOK: Look = { theme: "auto", font: "serif", lh: 1.75, width: "normal", justify: false, para: "normal" };
+const THEMES: Record<string, { bg: string; fg: string } | null> = {
+  auto: null,
+  light: { bg: "#FFFFFF", fg: "#1B1B1B" },
+  sepia: { bg: "#F4ECD8", fg: "#433422" },
+  sage: { bg: "#E7EDE2", fg: "#2F3A2C" },
+  dark: { bg: "#121212", fg: "#E4E4E4" },
+  oled: { bg: "#000000", fg: "#C3C3C3" },
+};
+// Caratteri del lettore: Literata, Atkinson Hyperlegible e OpenDyslexic sono
+// self-hosted in public/fonts (li scarica scripts/fetch-fonts.mjs prima del build).
+const FONTS: Record<Look["font"], { stack: string; label: string }> = {
+  serif: { stack: 'Georgia, "Times New Roman", serif', label: "Con grazie" },
+  sans: { stack: 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif', label: "Senza grazie" },
+  literata: { stack: '"Literata", Georgia, serif', label: "Literata" },
+  atkinson: { stack: '"Atkinson Hyperlegible", system-ui, sans-serif', label: "Atkinson Hyperlegible" },
+  dyslexic: { stack: '"OpenDyslexic", "Atkinson Hyperlegible", system-ui, sans-serif', label: "OpenDyslexic" },
+};
 const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const chip = (on: boolean) => `chip ${on ? "!bg-secondary-container !text-on-secondary-container" : ""}`;
 
@@ -131,9 +155,9 @@ export default function Lettore() {
             <div className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{t("Dimensione")}</span>
               <span className="flex items-center gap-1"><button onClick={() => resize(-2)} disabled={size <= 14} aria-label={t("Testo più piccolo")} className="icon-btn text-sm font-semibold">A−</button><span className="w-8 text-center text-sm">{size}</span><button onClick={() => resize(2)} disabled={size >= 30} aria-label={t("Testo più grande")} className="icon-btn text-lg font-semibold">A+</button></span></div>
             <div><p className="mb-2 text-sm font-bold">{t("Tema")}</p><div className="flex flex-wrap gap-2">
-              {([["auto", "Come l'app"], ["light", "Chiaro"], ["sepia", "Seppia"], ["dark", "Scuro"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ theme: k })} aria-pressed={look.theme === k} className={chip(look.theme === k)}>{t(l)}</button>)}</div></div>
+              {([["auto", "Come l'app"], ["light", "Chiaro"], ["sepia", "Seppia"], ["sage", "Salvia"], ["dark", "Scuro"], ["oled", "Nero OLED"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ theme: k })} aria-pressed={look.theme === k} className={chip(look.theme === k)}>{t(l)}</button>)}</div></div>
             <div><p className="mb-2 text-sm font-bold">{t("Carattere")}</p><div className="flex flex-wrap gap-2">
-              {([["serif", "Con grazie"], ["sans", "Senza grazie"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ font: k })} aria-pressed={look.font === k} className={chip(look.font === k)}>{t(l)}</button>)}</div></div>
+              {(["serif", "sans", "literata", "atkinson", "dyslexic"] as const).map((k) => <button key={k} onClick={() => changeLook({ font: k })} aria-pressed={look.font === k} className={chip(look.font === k)}>{t(FONTS[k].label)}</button>)}</div></div>
             <div><p className="mb-2 text-sm font-bold">{t("Interlinea")}</p><div className="flex flex-wrap gap-2">
               {([[1.5, "Compatta"], [1.75, "Normale"], [2, "Ampia"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ lh: k })} aria-pressed={look.lh === k} className={chip(look.lh === k)}>{t(l)}</button>)}</div></div>
           </>)}
@@ -177,8 +201,8 @@ export default function Lettore() {
         </div>
       )}
       <article ref={articleRef} className={`mx-auto mt-8 max-w-[68ch] ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""}`} style={THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : undefined}>
-        <h2 className="font-serif text-[1.9rem] font-bold leading-tight">{chapter.title}</h2>
-        <div className={`mt-5 ${look.font === "serif" ? "font-serif" : "font-sans"}`} style={{ fontSize: size, lineHeight: look.lh }}>
+        <h2 className="text-[1.9rem] font-bold leading-tight" style={{ fontFamily: FONTS[look.font].stack }}>{chapter.title}</h2>
+        <div className="mt-5" style={{ fontFamily: FONTS[look.font].stack, fontSize: size, lineHeight: look.lh }}>
           {chapter.text.split(/\n+/).map((p, i) => <p key={i} className="mb-[1.1em]">{hl ? p.split(new RegExp(`(${esc(hl)})`, "i")).map((x, k) => (k % 2 ? <mark key={k} className="rounded bg-tertiary-container px-0.5 text-on-tertiary-container">{x}</mark> : x)) : p}</p>)}
         </div>
         <div className="mt-10 flex flex-wrap justify-between gap-3">

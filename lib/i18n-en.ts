@@ -441,4 +441,6 @@ export const EN: Record<string, string> = {
   "Attivi: controllo ogni 12 ore.": "Active: checked every 12 hours.",
   "Disattivati.": "Deactivated.",
   "Non riesco a cambiare l'impostazione. Riprova.": "I cannot change this setting. Try again.",
+  "Salvia": "Sage",
+  "Nero OLED": "OLED black",
 };

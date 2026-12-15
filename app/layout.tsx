@@ -37,6 +37,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="it" suppressHydrationWarning>
       <head>
+        {/* Caratteri del lettore: foglio a parte con percorsi relativi al file,
+            così i font valgono anche col base path di GitHub Pages e nell'APK */}
+        <link rel="stylesheet" href={`${base}/fonts/fonts.css`} />
         <script dangerouslySetInnerHTML={{ __html: `try{var t=localStorage.getItem("rc_theme");if(t==="light"||t==="dark")document.documentElement.setAttribute("data-theme",t)}catch(e){}` }} />
       </head>
       <body className="min-h-dvh">
