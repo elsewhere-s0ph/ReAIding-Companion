@@ -9,6 +9,7 @@ import { detectLang, setCurrentLang, t, type Lang } from "@/lib/i18n";
 const NAV: { href: string; label: string; icon: IconName }[] = [
   { href: "/", label: "Home", icon: "home" },
   { href: "/libreria", label: "Libreria", icon: "book" },
+  { href: "/statistiche", label: "Statistiche", icon: "eye" },
   { href: "/aggiungi-file", label: "Aggiungi", icon: "add" },
   { href: "/backup", label: "Backup", icon: "backup" },
   { href: "/impostazioni", label: "Opzioni", icon: "settings" },

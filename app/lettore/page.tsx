@@ -8,6 +8,7 @@ import { Empty, Icon, TopBar } from "../ui";
 import { loadBm, markDeleted, newBm, saveBm, visibleBm, type Bookmark } from "@/lib/bookmarks";
 import { useRateWait } from "@/lib/ratewait";
 import { autoMemOn, autoUpdateMemory, useAutoMemStatus } from "@/lib/automem";
+import { addReadTime } from "@/lib/stats";
 import { t } from "@/lib/i18n";
 
 // Aspetto del testo. I campi aggiunti nel tempo si fondono con i default:
@@ -90,6 +91,20 @@ export default function Lettore() {
     });
     try { const s = Number(localStorage.getItem("rc_font")); if (s >= 14 && s <= 30) setSize(s); } catch { /* ignora */ }
   }, []);
+
+  // Statistiche di lettura: il tempo scorre solo a schermo visibile, 5 secondi alla volta,
+  // e si scarica in archivio ogni 30 s, quando l'app va in secondo piano e quando esci dal libro.
+  useEffect(() => {
+    if (state !== "ok" || !work) return;
+    const id = work.id;
+    let acc = 0;
+    const flush = () => { if (acc >= 5) { const s = acc; acc = 0; addReadTime(id, s); } };
+    const iv = setInterval(() => { if (document.visibilityState === "visible") acc += 5; if (acc >= 30) flush(); }, 5000);
+    const onHide = () => { if (document.visibilityState !== "visible") flush(); };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    return () => { clearInterval(iv); document.removeEventListener("visibilitychange", onHide); window.removeEventListener("pagehide", flush); flush(); };
+  }, [state, work?.id]);
   function saveLook(l: Look) {
     // con "solo per questo libro" attivo l'aspetto si salva sul libro, non sul default
     try { localStorage.setItem(own && work ? lookKey(work.id) : "rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
