@@ -33,8 +33,8 @@ export async function checkNativeRelease(current: string): Promise<NativeRelease
     if (!sums && /^SHA256SUMS(\.txt)?$/i.test(a.name || "")) sums = a;
   }
   if (!apk) return "error";
-  let sha = /^sha256:([0-9a-f]{64})$/i.exec(apk.digest || "");
-  sha = sha ? sha[1].toLowerCase() : "";
+  const m = /^sha256:([0-9a-f]{64})$/i.exec(String(apk.digest || ""));
+  let sha = m ? m[1].toLowerCase() : "";
   if (!sha && sums) {
     try {
       const tx = await (await fetch(sums.browser_download_url, { cache: "no-store" })).text();
