@@ -42,6 +42,22 @@ const FONTS: Record<Look["font"], { stack: string; label: string }> = {
 const WIDTHS: Record<Look["width"], string> = { narrow: "52ch", normal: "68ch", wide: "80ch" };
 // Spazio tra i paragrafi
 const PARAS: Record<Look["para"], string> = { compact: "mb-[0.65em]", normal: "mb-[1.1em]", airy: "mb-[1.7em]" };
+
+// Ogni libro può ricordare un aspetto suo (rc_look_<id>); per tutti gli altri (e per
+// i libri nuovi) vale il default generale rc_reader.
+const lookKey = (id: string) => "rc_look_" + id;
+function loadLook(id: string): { look: Look; own: boolean } {
+  const fix = (o: any) => ({ ...DEF_LOOK, ...o, lh: typeof o.lh === "number" && o.lh >= 1.3 && o.lh <= 2.3 ? o.lh : DEF_LOOK.lh });
+  try {
+    const o = JSON.parse(localStorage.getItem(lookKey(id)) || "null");
+    if (o && THEMES[o.theme] !== undefined) return { look: fix(o), own: true };
+  } catch { /* ignora */ }
+  try {
+    const g = JSON.parse(localStorage.getItem("rc_reader") || "null");
+    if (g && THEMES[g.theme] !== undefined) return { look: fix(g), own: false };
+  } catch { /* ignora */ }
+  return { look: DEF_LOOK, own: false };
+}
 const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const chip = (on: boolean) => `chip ${on ? "!bg-secondary-container !text-on-secondary-container" : ""}`;
 
@@ -54,6 +70,7 @@ export default function Lettore() {
   const [open, setOpen] = useState(false);
   const [panel, setPanel] = useState<null | "aa" | "find" | "bm">(null);
   const [look, setLook] = useState<Look>(DEF_LOOK);
+  const [own, setOwn] = useState(false); // questo libro ha un aspetto suo?
   const [query, setQuery] = useState("");
   const [hl, setHl] = useState("");
   const [bms, setBms] = useState<Bookmark[]>([]);
@@ -68,15 +85,29 @@ export default function Lettore() {
     getWork(id).then((w) => {
       if (!w) { setState("missing"); return; }
       loadBm(w.id).then(setBms);
+      const lk = loadLook(w.id); setLook(lk.look); setOwn(lk.own);
       setWork(w); setMaxRead(w.maxRead); setN(Math.min(Math.max(w.current, 1), w.chapters.length)); setState("ok"); setLastOpened(w.id);
     });
     try { const s = Number(localStorage.getItem("rc_font")); if (s >= 14 && s <= 30) setSize(s); } catch { /* ignora */ }
-    try { const l = JSON.parse(localStorage.getItem("rc_reader") || "null"); if (l && THEMES[l.theme] !== undefined) setLook({ ...DEF_LOOK, ...l, lh: typeof l.lh === "number" && l.lh >= 1.3 && l.lh <= 2.3 ? l.lh : DEF_LOOK.lh }); } catch { /* ignora */ }
   }, []);
   function changeLook(p: Partial<Look>) {
     const l = { ...look, ...p }; setLook(l);
-    try { localStorage.setItem("rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
+    // con "solo per questo libro" attivo l'aspetto si salva sul libro, non sul default
+    try { localStorage.setItem(own && work ? lookKey(work.id) : "rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
   }
+  // Interruttore "solo per questo libro": copia l'aspetto attuale nel ricordo del libro,
+  // o lo cancella per tornare a quello generale
+  function toggleOwn(on: boolean) {
+    if (!work) return;
+    if (on) {
+      try { localStorage.setItem(lookKey(work.id), JSON.stringify(look)); } catch { /* ignora */ }
+      setOwn(true);
+    } else {
+      try { localStorage.removeItem(lookKey(work.id)); } catch { /* ignora */ }
+      const g = loadLook(work.id); setLook(g.look); setOwn(false);
+    }
+  }
+  function resetLook() { changeLook({ ...DEF_LOOK }); }
 
   // Dopo un cambio di capitolo: vai al punto richiesto (segnalibro, risultato di ricerca) oppure in cima
   useEffect(() => {
@@ -156,6 +187,11 @@ export default function Lettore() {
       {panel && (
         <section className="card mx-auto mt-4 max-w-[68ch] space-y-3" aria-label={panel === "aa" ? t("Aspetto del testo") : panel === "find" ? t("Cerca nel libro") : t("Segnalibri")}>
           {panel === "aa" && (<>
+            <label className="flex cursor-pointer items-center justify-between gap-2">
+              <span className="text-sm font-bold">{t("Solo per questo libro")}</span>
+              <input type="checkbox" checked={own} onChange={(e) => toggleOwn(e.target.checked)} className="h-5 w-5 shrink-0 accent-[rgb(var(--c-primary))]" />
+            </label>
+            {own && <p className="text-xs text-on-surface-variant">{t("Questo libro ricorda il suo aspetto; gli altri libri usano quello generale.")}</p>}
             <div className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{t("Dimensione")}</span>
               <span className="flex items-center gap-1"><button onClick={() => resize(-2)} disabled={size <= 14} aria-label={t("Testo più piccolo")} className="icon-btn text-sm font-semibold">A−</button><span className="w-8 text-center text-sm">{size}</span><button onClick={() => resize(2)} disabled={size >= 30} aria-label={t("Testo più grande")} className="icon-btn text-lg font-semibold">A+</button></span></div>
             <div><p className="mb-2 text-sm font-bold">{t("Tema")}</p><div className="flex flex-wrap gap-2">
@@ -170,6 +206,9 @@ export default function Lettore() {
               {([[false, "Normale"], [true, "Giustificato"]] as const).map(([k, l]) => <button key={String(k)} onClick={() => changeLook({ justify: k })} aria-pressed={look.justify === k} className={chip(look.justify === k)}>{t(l)}</button>)}</div></div>
             <div><p className="mb-2 text-sm font-bold">{t("Spaziatura paragrafi")}</p><div className="flex flex-wrap gap-2">
               {([["compact", "Compatta"], ["normal", "Normale"], ["airy", "Ampia"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ para: k })} aria-pressed={look.para === k} className={chip(look.para === k)}>{t(l)}</button>)}</div></div>
+            <div className="flex justify-end">
+              <button onClick={resetLook} className="btn btn-text btn-sm">{t("Ripristina aspetto predefinito")}</button>
+            </div>
           </>)}
           {panel === "find" && (<>
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Cerca nei capitoli letti (fino al {n})", { n: maxRead })} aria-label={t("Cerca nel libro")} className="field" autoFocus />

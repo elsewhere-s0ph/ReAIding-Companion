@@ -16,10 +16,19 @@ export function exportSettings(): Blob {
   const profiles: Record<string, { model: string; cheapModel: string }> = {};
   for (const p of PIDS) { const x = c.profiles[p]; if (x && (x.model || x.cheapModel)) profiles[p] = { model: x.model || "", cheapModel: x.cheapModel || "" }; }
   let reader: unknown = null; try { reader = JSON.parse(rd("rc_reader") || "null"); } catch { /* ignora */ }
+  // Aspetti "solo per questo libro" (rc_look_<id>); il default generale viaggia in "reader"
+  const looks: Record<string, unknown> = {};
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith("rc_look_")) continue;
+      try { looks[k.slice("rc_look_".length)] = JSON.parse(rd(k) || "null"); } catch { /* ignora */ }
+    }
+  } catch { /* ignora */ }
   const data = {
-    app: TAG, v: 1, exportedAt: new Date().toISOString(),
+    app: TAG, v: 2, exportedAt: new Date().toISOString(),
     settings: {
-      lang: getLangPref(), theme: getThemePref(), reader, font: Number(rd("rc_font")) || null, autoMemory: rd("rc_automem") === "1",
+      lang: getLangPref(), theme: getThemePref(), reader, looks, font: Number(rd("rc_font")) || null, autoMemory: rd("rc_automem") === "1",
       ai: { provider: c.provider, fallbacks: c.fallbacks || [], profiles },
     },
   };
@@ -34,6 +43,11 @@ export async function importSettings(file: File): Promise<{ ok: boolean; text: s
   if (s.lang === "auto" || s.lang === "it" || s.lang === "en") chooseLang(s.lang);
   if (s.theme === "auto" || s.theme === "light" || s.theme === "dark") setThemePref(s.theme as ThemePref);
   if (s.reader && typeof s.reader === "object") wr("rc_reader", JSON.stringify(s.reader));
+  if (s.looks && typeof s.looks === "object") {
+    for (const [id, lk] of Object.entries(s.looks)) {
+      if (id && lk && typeof lk === "object") wr("rc_look_" + id, JSON.stringify(lk));
+    }
+  }
   if (typeof s.font === "number" && s.font >= 14 && s.font <= 30) wr("rc_font", String(s.font));
   if (typeof s.autoMemory === "boolean") wr("rc_automem", s.autoMemory ? "1" : "0");
   let skippedPaid = false;
