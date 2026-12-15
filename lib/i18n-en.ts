@@ -471,4 +471,11 @@ export const EN: Record<string, string> = {
   "Ricerche recenti": "Recent searches",
   "Cancella": "Clear",
   "La ricerca copre solo i capitoli che hai già letto: nessuno spoiler.": "The search only covers chapters you have already read: no spoilers.",
+  "Esporta memoria in Markdown": "Export memory as Markdown",
+  "Memoria esportata.": "Memory exported.",
+  "Esporta segnalibri": "Export bookmarks",
+  "Segnalibri esportati.": "Bookmarks exported.",
+  "Nessun capitolo analizzato.": "No chapter analysed yet.",
+  "Esportato da ReAIding Companion": "Exported from ReAIding Companion",
+  "Non riesco a salvare il file.": "I cannot save the file.",
 };

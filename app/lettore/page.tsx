@@ -10,6 +10,8 @@ import { useRateWait } from "@/lib/ratewait";
 import { autoMemOn, autoUpdateMemory, useAutoMemStatus } from "@/lib/automem";
 import { addReadTime } from "@/lib/stats";
 import { getSearches, pushSearch } from "@/lib/searchhist";
+import { bookmarksMarkdown, fileName } from "@/lib/exportnotes";
+import { saveFile } from "@/lib/savefile";
 import { t } from "@/lib/i18n";
 
 // Aspetto del testo. I campi aggiunti nel tempo si fondono con i default:
@@ -203,6 +205,14 @@ export default function Lettore() {
     setBms(next); saveBm(work.id, next); setNote(t("Segnalibro aggiunto."));
   }
   function removeBookmark(id: string) { if (!work) return; const next = markDeleted(bms, id); setBms(next); saveBm(work.id, next); }
+  // Esporta i segnalibri in Markdown: stesso salvataggio del backup (su Android apre il selettore di sistema)
+  async function esportaBm() {
+    if (!work) return;
+    try {
+      await saveFile(fileName(work.title) + "-segnalibri.md", new Blob([bookmarksMarkdown(work, visibleBm(bms))], { type: "text/markdown" }));
+      setNote(t("Segnalibri esportati."));
+    } catch { setNote(t("Non riesco a salvare il file.")); }
+  }
   const toggle = (p: "aa" | "find" | "bm") => { if (panel === "aa") saveLook(look); setPanel(panel === p ? null : p); setNote(""); };
 
   if (state === "loading") return <main><TopBar title={t("Lettore")} back="/libreria" backLabel={t("Libreria")} /><p className="mt-4 text-sm text-on-surface-variant">{t("Caricamento...")}</p></main>;
@@ -269,6 +279,9 @@ export default function Lettore() {
           </>)}
           {panel === "bm" && (<>
             <button onClick={addBookmark} className="btn btn-tonal w-full"><Icon name="bookmark" className="h-5 w-5" />{t("Aggiungi segnalibro qui")}</button>
+            {visibleBm(bms).length > 0 && (
+              <button onClick={esportaBm} className="btn btn-outlined btn-sm w-full"><Icon name="download" className="h-4 w-4" />{t("Esporta segnalibri")}</button>
+            )}
             {note && <p role="status" className="text-sm text-on-surface-variant">{note}</p>}
             {visibleBm(bms).length === 0 ? <p className="text-sm text-on-surface-variant">{t("Nessun segnalibro. Scorri fino al punto che ti interessa e tocca “Aggiungi segnalibro qui”.")}</p> :
               <ul className="max-h-64 space-y-1 overflow-auto">

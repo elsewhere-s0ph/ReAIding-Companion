@@ -8,6 +8,8 @@ import { Empty, Icon, TopBar, AiChip } from "../ui";
 import { buildCard, buildMemory, clearMem, loadMem, needsWork, type Card, type Item, type MemStore } from "@/lib/memory";
 import { t } from "@/lib/i18n";
 import { cancelWait, useRateWait } from "@/lib/ratewait";
+import { fileName, memoriaMarkdown } from "@/lib/exportnotes";
+import { saveFile } from "@/lib/savefile";
 
 type Tab = "riassunti" | "personaggi" | "luoghi" | "oggetti" | "misteri" | "eventi";
 const TABS: { id: Tab; label: string }[] = [
@@ -119,6 +121,14 @@ function Libro({ id }: { id: string }) {
     if (!work || !window.confirm(t("Cancellare la memoria narrativa di questo libro? Dovrai rianalizzare i capitoli."))) return;
     await clearMem(work.id); setMem({}); setStatus("");
   }
+  // Esporta la memoria narrativa in Markdown: un file portabile da rileggere fuori dall'app
+  async function esporta() {
+    if (!work) return;
+    try {
+      await saveFile(fileName(work.title) + "-memoria.md", new Blob([memoriaMarkdown(work, mem, current)], { type: "text/markdown" }));
+      setStatus(t("Memoria esportata."));
+    } catch { setStatus(t("Non riesco a salvare il file.")); }
+  }
 
   const list = (items: Item[], vuoto: string) =>
     items.length === 0 ? <p className="mt-4 text-sm text-on-surface-variant">{vuoto}</p> : (
@@ -195,7 +205,12 @@ function Libro({ id }: { id: string }) {
         </>
       )}
 
-      {card.analizzati > 0 && <button onClick={azzera} className="btn btn-danger btn-sm mt-6"><Icon name="trash" className="h-4 w-4" />{t("Cancella la memoria di questo libro")}</button>}
+      {card.analizzati > 0 && (
+        <div className="mt-6 flex flex-wrap gap-2">
+          <button onClick={esporta} className="btn btn-tonal btn-sm"><Icon name="download" className="h-4 w-4" />{t("Esporta memoria in Markdown")}</button>
+          <button onClick={azzera} className="btn btn-danger btn-sm"><Icon name="trash" className="h-4 w-4" />{t("Cancella la memoria di questo libro")}</button>
+        </div>
+      )}
       <p className="mt-4 text-xs text-on-surface-variant">{t("Le schede sono create dall'AI e possono contenere errori o omissioni. Anche la chat le usa per rispondere meglio (sempre solo fino al capitolo {n}).", { n: current })}</p>
     </main>
   );
