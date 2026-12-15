@@ -38,6 +38,10 @@ const FONTS: Record<Look["font"], { stack: string; label: string }> = {
   atkinson: { stack: '"Atkinson Hyperlegible", system-ui, sans-serif', label: "Atkinson Hyperlegible" },
   dyslexic: { stack: '"OpenDyslexic", "Atkinson Hyperlegible", system-ui, sans-serif', label: "OpenDyslexic" },
 };
+// Larghezza della colonna di lettura (in "ch": la larghezza dello zero del carattere)
+const WIDTHS: Record<Look["width"], string> = { narrow: "52ch", normal: "68ch", wide: "80ch" };
+// Spazio tra i paragrafi
+const PARAS: Record<Look["para"], string> = { compact: "mb-[0.65em]", normal: "mb-[1.1em]", airy: "mb-[1.7em]" };
 const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const chip = (on: boolean) => `chip ${on ? "!bg-secondary-container !text-on-secondary-container" : ""}`;
 
@@ -67,7 +71,7 @@ export default function Lettore() {
       setWork(w); setMaxRead(w.maxRead); setN(Math.min(Math.max(w.current, 1), w.chapters.length)); setState("ok"); setLastOpened(w.id);
     });
     try { const s = Number(localStorage.getItem("rc_font")); if (s >= 14 && s <= 30) setSize(s); } catch { /* ignora */ }
-    try { const l = JSON.parse(localStorage.getItem("rc_reader") || "null"); if (l && THEMES[l.theme] !== undefined) setLook({ ...DEF_LOOK, ...l }); } catch { /* ignora */ }
+    try { const l = JSON.parse(localStorage.getItem("rc_reader") || "null"); if (l && THEMES[l.theme] !== undefined) setLook({ ...DEF_LOOK, ...l, lh: typeof l.lh === "number" && l.lh >= 1.3 && l.lh <= 2.3 ? l.lh : DEF_LOOK.lh }); } catch { /* ignora */ }
   }, []);
   function changeLook(p: Partial<Look>) {
     const l = { ...look, ...p }; setLook(l);
@@ -158,8 +162,14 @@ export default function Lettore() {
               {([["auto", "Come l'app"], ["light", "Chiaro"], ["sepia", "Seppia"], ["sage", "Salvia"], ["dark", "Scuro"], ["oled", "Nero OLED"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ theme: k })} aria-pressed={look.theme === k} className={chip(look.theme === k)}>{t(l)}</button>)}</div></div>
             <div><p className="mb-2 text-sm font-bold">{t("Carattere")}</p><div className="flex flex-wrap gap-2">
               {(["serif", "sans", "literata", "atkinson", "dyslexic"] as const).map((k) => <button key={k} onClick={() => changeLook({ font: k })} aria-pressed={look.font === k} className={chip(look.font === k)}>{t(FONTS[k].label)}</button>)}</div></div>
-            <div><p className="mb-2 text-sm font-bold">{t("Interlinea")}</p><div className="flex flex-wrap gap-2">
-              {([[1.5, "Compatta"], [1.75, "Normale"], [2, "Ampia"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ lh: k })} aria-pressed={look.lh === k} className={chip(look.lh === k)}>{t(l)}</button>)}</div></div>
+            <div><div className="mb-1 flex items-center justify-between"><p className="text-sm font-bold">{t("Interlinea")}</p><span className="text-sm text-on-surface-variant">{look.lh.toFixed(2)}</span></div>
+              <input type="range" min={1.3} max={2.3} step={0.05} value={look.lh} onChange={(e) => changeLook({ lh: Number(e.target.value) })} aria-label={t("Interlinea")} className="w-full accent-[rgb(var(--c-primary))]" /></div>
+            <div><p className="mb-2 text-sm font-bold">{t("Larghezza")}</p><div className="flex flex-wrap gap-2">
+              {([["narrow", "Stretta"], ["normal", "Normale"], ["wide", "Ampia"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ width: k })} aria-pressed={look.width === k} className={chip(look.width === k)}>{t(l)}</button>)}</div></div>
+            <div><p className="mb-2 text-sm font-bold">{t("Allineamento")}</p><div className="flex flex-wrap gap-2">
+              {([[false, "Normale"], [true, "Giustificato"]] as const).map(([k, l]) => <button key={String(k)} onClick={() => changeLook({ justify: k })} aria-pressed={look.justify === k} className={chip(look.justify === k)}>{t(l)}</button>)}</div></div>
+            <div><p className="mb-2 text-sm font-bold">{t("Spaziatura paragrafi")}</p><div className="flex flex-wrap gap-2">
+              {([["compact", "Compatta"], ["normal", "Normale"], ["airy", "Ampia"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ para: k })} aria-pressed={look.para === k} className={chip(look.para === k)}>{t(l)}</button>)}</div></div>
           </>)}
           {panel === "find" && (<>
             <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Cerca nei capitoli letti (fino al {n})", { n: maxRead })} aria-label={t("Cerca nel libro")} className="field" autoFocus />
@@ -200,10 +210,10 @@ export default function Lettore() {
           <button onClick={() => go(maxRead)} className="btn btn-text btn-sm shrink-0">{t("Vai al {n}", { n: maxRead })}</button>
         </div>
       )}
-      <article ref={articleRef} className={`mx-auto mt-8 max-w-[68ch] ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""}`} style={THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : undefined}>
+      <article ref={articleRef} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
         <h2 className="text-[1.9rem] font-bold leading-tight" style={{ fontFamily: FONTS[look.font].stack }}>{chapter.title}</h2>
-        <div className="mt-5" style={{ fontFamily: FONTS[look.font].stack, fontSize: size, lineHeight: look.lh }}>
-          {chapter.text.split(/\n+/).map((p, i) => <p key={i} className="mb-[1.1em]">{hl ? p.split(new RegExp(`(${esc(hl)})`, "i")).map((x, k) => (k % 2 ? <mark key={k} className="rounded bg-tertiary-container px-0.5 text-on-tertiary-container">{x}</mark> : x)) : p}</p>)}
+        <div className={`mt-5 ${look.justify ? "rc-justify" : ""}`} style={{ fontFamily: FONTS[look.font].stack, fontSize: size, lineHeight: look.lh }}>
+          {chapter.text.split(/\n+/).map((p, i) => <p key={i} className={PARAS[look.para]}>{hl ? p.split(new RegExp(`(${esc(hl)})`, "i")).map((x, k) => (k % 2 ? <mark key={k} className="rounded bg-tertiary-container px-0.5 text-on-tertiary-container">{x}</mark> : x)) : p}</p>)}
         </div>
         <div className="mt-10 flex flex-wrap justify-between gap-3">
           <button onClick={() => go(n - 1)} disabled={n <= 1} className="btn btn-outlined"><Icon name="prev" className="h-5 w-5" />{t("Precedente")}</button>

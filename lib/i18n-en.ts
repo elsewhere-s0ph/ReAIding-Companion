@@ -443,4 +443,9 @@ export const EN: Record<string, string> = {
   "Non riesco a cambiare l'impostazione. Riprova.": "I cannot change this setting. Try again.",
   "Salvia": "Sage",
   "Nero OLED": "OLED black",
+  "Larghezza": "Width",
+  "Stretta": "Narrow",
+  "Allineamento": "Alignment",
+  "Giustificato": "Justified",
+  "Spaziatura paragrafi": "Paragraph spacing",
 };
