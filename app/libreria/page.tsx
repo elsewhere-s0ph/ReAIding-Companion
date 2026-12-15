@@ -23,7 +23,10 @@ export default function Libreria() {
   return (
     <main>
       <TopBar title={t("Libreria")} sub={works ? t(works.length === 1 ? "{n} libro su questo dispositivo" : "{n} libri su questo dispositivo", { n: works.length }) : undefined}
-        actions={<Link href="/aggiungi-file" aria-label={t("Aggiungi un libro")} className="fab bg-tertiary-container text-on-tertiary-container"><Icon name="add" /></Link>} />
+        actions={<>
+          <Link href="/cerca" aria-label={t("Cerca in tutti i libri letti")} className="icon-btn"><Icon name="search" /></Link>
+          <Link href="/aggiungi-file" aria-label={t("Aggiungi un libro")} className="fab bg-tertiary-container text-on-tertiary-container"><Icon name="add" /></Link>
+        </>} />
       {works === null && <p className="mt-6 text-sm text-on-surface-variant">{t("Caricamento...")}</p>}
       {works?.length === 0 && (
         <Empty icon="book" title={t("Nessun libro")}>

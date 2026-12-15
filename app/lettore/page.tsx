@@ -9,6 +9,7 @@ import { loadBm, markDeleted, newBm, saveBm, visibleBm, type Bookmark } from "@/
 import { useRateWait } from "@/lib/ratewait";
 import { autoMemOn, autoUpdateMemory, useAutoMemStatus } from "@/lib/automem";
 import { addReadTime } from "@/lib/stats";
+import { getSearches, pushSearch } from "@/lib/searchhist";
 import { t } from "@/lib/i18n";
 
 // Aspetto del testo. I campi aggiunti nel tempo si fondono con i default:
@@ -73,6 +74,7 @@ export default function Lettore() {
   const [look, setLook] = useState<Look>(DEF_LOOK);
   const [own, setOwn] = useState(false); // questo libro ha un aspetto suo?
   const [query, setQuery] = useState("");
+  const [hist, setHist] = useState<string[]>([]);
   const [hl, setHl] = useState("");
   const [bms, setBms] = useState<Bookmark[]>([]);
   const [note, setNote] = useState("");
@@ -83,11 +85,20 @@ export default function Lettore() {
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id");
+    setHist(getSearches());
     getWork(id).then((w) => {
       if (!w) { setState("missing"); return; }
       loadBm(w.id).then(setBms);
       const lk = loadLook(w.id); setLook(lk.look); setOwn(lk.own);
       setWork(w); setMaxRead(w.maxRead); setN(Math.min(Math.max(w.current, 1), w.chapters.length)); setState("ok"); setLastOpened(w.id);
+      // arrivo dalla ricerca nella libreria: salta al capitolo trovato e accendo l'evidenziazione
+      // (solo se il capitolo è già letto: nemmeno un link costruito a mano scavalca lo Spoiler Shield)
+      const p = new URLSearchParams(window.location.search);
+      const cap = Number(p.get("cap"));
+      const qs = p.get("q") || "";
+      if (qs && cap >= 1 && cap <= w.chapters.length && cap <= w.maxRead) {
+        setHl(qs); setN(cap); setProgress(w.id, cap); setJump({ tick: 1, find: true });
+      }
     });
     try { const s = Number(localStorage.getItem("rc_font")); if (s >= 14 && s <= 30) setSize(s); } catch { /* ignora */ }
   }, []);
@@ -241,7 +252,12 @@ export default function Lettore() {
             </div>
           </>)}
           {panel === "find" && (<>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t("Cerca nei capitoli letti (fino al {n})", { n: maxRead })} aria-label={t("Cerca nel libro")} className="field" autoFocus />
+            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { pushSearch(query.trim()); setHist(getSearches()); } }} placeholder={t("Cerca nei capitoli letti (fino al {n})", { n: maxRead })} aria-label={t("Cerca nel libro")} className="field" autoFocus />
+            {query.trim().length < 2 && hist.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2" aria-label={t("Ricerche recenti")}>
+                {hist.map((h) => <button key={h} type="button" onClick={() => setQuery(h)} className="chip">{h}</button>)}
+              </div>
+            )}
             {query.trim().length >= 2 && results.length === 0 && <p className="text-sm text-on-surface-variant">{t("Nessun risultato nei capitoli letti.")}</p>}
             {results.length > 0 && <ul className="max-h-64 space-y-1 overflow-auto">
               {results.map((r) => (

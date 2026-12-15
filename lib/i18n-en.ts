@@ -466,4 +466,9 @@ export const EN: Record<string, string> = {
   "Azzerare tutte le statistiche di lettura?": "Clear all reading statistics?",
   "Statistiche azzerate.": "Statistics cleared.",
   "Minuti di lettura degli ultimi 14 giorni": "Reading minutes over the last 14 days",
+  "Cerca": "Search",
+  "Cerca in tutti i libri letti": "Search across the books you have read",
+  "Ricerche recenti": "Recent searches",
+  "Cancella": "Clear",
+  "La ricerca copre solo i capitoli che hai già letto: nessuno spoiler.": "The search only covers chapters you have already read: no spoilers.",
 };
