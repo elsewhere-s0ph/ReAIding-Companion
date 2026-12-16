@@ -256,10 +256,13 @@ export default function Lettore() {
     const art = articleRef.current, inner = pagedInner();
     if (!art || !inner) return 0;
     const step = pgStep();
-    // offsetLeft non sente il transform (a differenza di getBoundingClientRect): dà la pagina
-    // giusta anche a layout appena rifatto, prima che lo spostamento venga applicato.
+    // offsetLeft dentro le colonne è ROTTO nei motori Blink/WebKit (bug noto: la posizione
+    // non risale l'offset di colonna risalendo i parent, e i box inline peggio ancora): per
+    // questo i salti alle evidenziazioni atterravano sfasati, sempre peggio capitolo dentro.
+    // La differenza dei getBoundingClientRect è la verità DIPINTA (dove si vede l'elemento)
+    // e il transform si cancella da solo: elemento e contenitore si spostano insieme.
     // floor, non round: un elemento in fondo alla colonna giusta non deve saltare alla successiva
-    const j = Math.floor(((el as HTMLElement).offsetLeft - inner.offsetLeft) / step);
+    const j = Math.floor((el.getBoundingClientRect().left - inner.getBoundingClientRect().left) / step);
     return Math.max(0, Math.min(pageTotal() - 1, j));
   }
   // frazione di capitolo -> pagina passando dai CARATTERI (il modello vero, non i pixel):
@@ -584,7 +587,14 @@ export default function Lettore() {
   function removeAnn(id: string) { if (!work) return; persist(markAnnDeleted(anns, id)); setEdit(null); setNote(t("Annotazione eliminata.")); }
   function goToAnn(a: Ann) {
     setPanel(null);
-    if (a.kind === "note") { if (a.chapter !== n) go(a.chapter); return; }
+    // la nota di capitolo sta in cima al capitolo: toccarla deve RIportare lì, anche se
+    // sei già nel capitolo giusto (prima in quel caso non faceva nulla)
+    if (a.kind === "note") {
+      if (a.chapter !== n) go(a.chapter);
+      else if (paged) setPg(0);
+      else window.scrollTo(0, Math.max(0, (articleRef.current?.offsetTop ?? 0) - 80));
+      return;
+    }
     if (a.chapter === n) { showEl(document.getElementById("ann-" + a.id)); return; }
     // l'atterraggio lo fa l'effetto jump nel rAF: niente setTimeout che gareggia col
     // setPg(0) del cambio capitolo (su capitoli lunghi perdeva la gara)
