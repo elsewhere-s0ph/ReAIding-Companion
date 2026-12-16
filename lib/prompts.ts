@@ -72,14 +72,14 @@ export type Extracted = { personaggi: Entry[]; luoghi: Entry[]; oggetti: Entry[]
 function cleanEntries(arr: any, max: number): Entry[] {
   return (Array.isArray(arr) ? arr : []).slice(0, max).map((x) => {
     if (!x || typeof x !== "object") return null;
-    const nome = String(x.nome || "").trim().slice(0, 80);
+    const nome = String(x.nome || "").trim().replace(/\s*\(.*\)\s*$/, "").trim().slice(0, 80);
     return nome ? { nome, descrizione: String(x.descrizione || "").trim().slice(0, 240) } : null;
   }).filter(Boolean) as Entry[];
 }
 function cleanRel(arr: any, max: number): Rel[] {
   return (Array.isArray(arr) ? arr : []).slice(0, max).map((x) => {
     if (!x || typeof x !== "object") return null;
-    const da = String(x.da || "").trim().slice(0, 80), verso = String(x.verso || "").trim().slice(0, 80), tipo = String(x.tipo || "").trim().slice(0, 40);
+    const da = String(x.da || "").trim().replace(/\s*\(.*\)\s*$/, "").trim().slice(0, 80), verso = String(x.verso || "").trim().replace(/\s*\(.*\)\s*$/, "").trim().slice(0, 80), tipo = String(x.tipo || "").trim().slice(0, 40);
     return da && verso && tipo ? { da, verso, tipo } : null;
   }).filter(Boolean) as Rel[];
 }

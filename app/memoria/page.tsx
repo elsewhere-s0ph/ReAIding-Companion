@@ -76,7 +76,7 @@ function Elenco() {
 }
 
 // --- Storia viva: il grafo dei personaggi e dei loro legami (relazioni estratte dall'AI) ---
-const nrm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, "").trim();
+const nrm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").replace(/[\u200b-\u200f\ufeff]/g, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, "").trim();
 // Le categorie dei legami (con i loro colori) e la fusione degli alias («Wake» = «Alan Wake») stanno in lib/memory.ts.
 // chipText accorcia il tipo per la chip: «moglie di» -> «moglie» (il «di chi» si legge dalla riga).
 const chipText = (tipo: string) => tipo.replace(/\s+(di|of|per|da|del|dello|della|dei|degli|delle|in|con)$/i, "").trim();

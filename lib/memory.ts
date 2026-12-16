@@ -65,27 +65,38 @@ async function callExtract(title: string, chapter: number, current: number, text
   throw new Error(t("L'AI non ha restituito una scheda leggibile. (dettaglio: {d})", { d: lastErr }));
 }
 
-const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]/g, "").trim();
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").replace(/[\u200b-\u200f\ufeff]/g, "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, "").trim();
 
 // --- Fusione degli alias: lo stesso personaggio può comparire come «Wake», «Mr. Wake» o «Alan Wake» ---
 // Si fondono i nomi quando i token dell'uno sono tutti contenuti nell'altro (nome, cognome o entrambi);
 // se un nome corto potrebbe appartenere a più personaggi diversi resta separato (meglio due nodi che uno sbagliato).
-const HONORIFIC = /^\s*(mr|mrs|ms|miss|dr|prof|sig|signora|signorina|sir|lady|lord|don|donna|the)\b[\s.]*/i;
-const bare = (s: string) => norm(String(s).replace(HONORIFIC, ""));
+const HONORIFIC = /^\s*(signorina|signora|signor|sig\.?ra|sigg?|mademoiselle|monsieur|madame|mister|maestra|maestro|principessa|principe|contessa|conte|baronessa|barone|duchessa|duca|regina|re|cavaliere|senatrice|senatore|avvocato|ingegnere|notaio|generale|colonnello|capitano|sergente|tenente|reverendo|vescovo|cardinale|suora|frate|fra|donna|don|prof|dott|miss|lady|lord|sir|mrs|mr|ms|dr|the)\b[\s.]*/i;
+// bare = chiave per confrontare gli alias: nome senza titoli e senza eventuali parentesi descrittive
+const bare = (s: string) => norm(String(s).replace(HONORIFIC, "").replace(/\(.*?\)/g, " "));
 function aliasMap(names: string[]): Map<string, string> {
-  const raws = [...new Set(names.map((n) => String(n || "").trim()).filter(Boolean))];
-  const keys = [...new Set(raws.map(bare).filter(Boolean))].sort((a, b) => b.split(" ").length - a.split(" ").length || b.length - a.length);
-  const groups: { toks: Set<string>; keys: Set<string> }[] = [];
+  const cnt = new Map<string, number>(); // presenza di ogni nome: quante volte compare nei capitoli
+  for (const n of names) { const b = bare(n); if (b) cnt.set(b, (cnt.get(b) || 0) + 1); }
+  const keys = [...cnt.keys()].sort((a, b) => b.split(" ").length - a.split(" ").length || b.length - a.length);
+  const groups: { toks: Set<string>; keys: Set<string>; flat: string; weight: number }[] = [];
   for (const k of keys) {
     const toks = new Set(k.split(" ").filter(Boolean));
-    const cand = groups.filter((g) => [...toks].every((w) => g.toks.has(w)));
-    if (cand.length === 1) { cand[0].keys.add(k); continue; } // alias di un solo personaggio già noto
-    groups.push({ toks, keys: new Set([k]) }); // personaggio nuovo (o nome ambiguo: resta per conto suo)
+    const flat = k.replace(/ /g, "");
+    // alias di un gruppo già noto: tutti i token ci sono, oppure è lo stesso nome senza spazi
+    // (spazi «invisibili» tipo NBSP o nomi attaccati non spezzano più il confronto)
+    const cand = groups.filter((g) => [...toks].every((w) => g.toks.has(w)) || g.flat === flat);
+    if (cand.length > 0) {
+      // se il nome corto può appartenere a più personaggi, lo assorbe il più presente (di solito il protagonista)
+      let best = cand[0];
+      for (const g of cand) if (g.weight > best.weight) best = g;
+      best.keys.add(k); best.weight += cnt.get(k) || 0;
+      continue;
+    }
+    groups.push({ toks, keys: new Set([k]), flat, weight: cnt.get(k) || 0 }); // personaggio nuovo
   }
   const out = new Map<string, string>();
   for (const g of groups) {
-    let best = "";
-    for (const raw of raws) { const b = bare(raw); if (g.keys.has(b) && b.length > bare(best).length) best = raw; } // il nome più completo vince
+    let best = ""; // il nome da mostrare è il più completo del gruppo
+    for (const n of names) { const b = bare(n); if (g.keys.has(b) && b.length > bare(best).length) best = String(n).trim(); }
     for (const k of g.keys) out.set(k, best);
   }
   return out;
