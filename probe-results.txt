@@ -41,10 +41,10 @@ Route (app)                              Size     First Load JS
 ├ ○ /chat                                912 B           138 kB
 ├ ○ /condizioni                          3.04 kB         121 kB
 ├ ○ /domande                             4.53 kB         132 kB
-├ ○ /impostazioni                        8.73 kB         140 kB
+├ ○ /impostazioni                        8.73 kB         141 kB
 ├ ○ /lettore                             11.9 kB         149 kB
 ├ ○ /libreria                            3.66 kB         122 kB
-├ ○ /memoria                             9.83 kB         137 kB
+├ ○ /memoria                             10 kB           137 kB
 ├ ○ /privacy                             5.07 kB         123 kB
 └ ○ /statistiche                         3.6 kB          122 kB
 + First Load JS shared by all            87.5 kB
