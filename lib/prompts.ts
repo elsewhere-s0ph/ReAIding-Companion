@@ -1,4 +1,5 @@
 // Istruzioni inviate all'AI (prima stavano nel backend). Lo Spoiler Shield è applicato qui, prima di ogni invio.
+import { getLang } from "./i18n";
 export type Passage = { chapter: number; text: string };
 export type Note = { chapter: number; text: string };
 export type HistoryItem = { role: "user" | "assistant"; content: string; chapter: number };
@@ -60,7 +61,9 @@ REGOLE:
 4. "misteri": domande rimaste aperte o segreti emersi nel brano (max 3). Se non ce ne sono, lascia la lista vuota.
 5. Max 8 personaggi, 5 luoghi, 5 oggetti. Includi solo ciò che conta davvero. Liste vuote se non c'è nulla.
 6. "riassunto": 2-4 frasi (max 90 parole) che raccontano in ordine cosa accade in questo brano, solo fatti scritti nel brano, senza interpretazioni.
-7. "relazioni": i legami tra i personaggi del brano (max 6): "da" e "verso" sono i nomi dei personaggi, "tipo" il legame in una o due parole ("fratello di", "innamorato di", "nemico di", "alleato di", "consigliere di"...). Lista vuota se non ce ne sono.`;
+7. "relazioni": i legami tra i personaggi del brano (max 6): "da" e "verso" sono i nomi dei personaggi, "tipo" il legame in una o due parole ("fratello di", "innamorato di", "nemico di", "alleato di", "consigliere di"...). Lista vuota se non ce ne sono.
+8. Nomi dei personaggi coerenti: usa sempre il nome PIÙ completo e identico in tutto il JSON (se il brano dice "Wake" ma il personaggio è "Alan Wake", scrivi "Alan Wake"; mai "Mr.", "Mrs.", "Dr." o altri titoli davanti ai nomi). "da" e "verso" nelle relazioni devono essere nomi presenti nella lista "personaggi".
+9. Il campo "tipo" di ogni relazione scrivilo SEMPRE in ${getLang() === "en" ? "inglese" : "italiano"}, qualsiasi sia la lingua del brano.`;
 
 type Entry = { nome: string; descrizione: string };
 type Rel = { da: string; verso: string; tipo: string };

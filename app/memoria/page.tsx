@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { getLastOpened, getWork, listBooks, type BookMeta, type Work } from "@/lib/library";
 import Cover from "../copertina";
 import { Empty, Icon, TopBar, AiChip } from "../ui";
-import { buildCard, buildMemory, clearMem, loadMem, needsWork, type Card, type Item, type MemStore } from "@/lib/memory";
+import { buildCard, buildMemory, catOf, clearMem, loadMem, needsWork, type Card, type Item, type MemStore } from "@/lib/memory";
 import { t } from "@/lib/i18n";
 import { cancelWait, useRateWait } from "@/lib/ratewait";
 import { fileName, memoriaMarkdown } from "@/lib/exportnotes";
@@ -13,7 +13,7 @@ import { saveFile } from "@/lib/savefile";
 
 type Tab = "riassunti" | "storia" | "personaggi" | "luoghi" | "oggetti" | "misteri" | "eventi";
 const TABS: { id: Tab; label: string }[] = [
-  { id: "riassunti", label: "Riassunti" }, { id: "storia", label: "Storia" }, { id: "personaggi", label: "Personaggi" }, { id: "luoghi", label: "Luoghi" }, { id: "oggetti", label: "Oggetti" },
+  { id: "riassunti", label: "Riassunti" }, { id: "storia", label: "Rete dei personaggi" }, { id: "personaggi", label: "Personaggi" }, { id: "luoghi", label: "Luoghi" }, { id: "oggetti", label: "Oggetti" },
   { id: "misteri", label: "Misteri" }, { id: "eventi", label: "Eventi" },
 ]; // le etichette si traducono al momento di mostrarle
 
@@ -77,13 +77,9 @@ function Elenco() {
 
 // --- Storia viva: il grafo dei personaggi e dei loro legami (relazioni estratte dall'AI) ---
 const nrm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9 ]/g, "").trim();
-const CATS: { label: string; color: string; re: RegExp }[] = [
-  { label: "Amore", color: "rgb(240 98 146)", re: /amor|innamor|fidanz|mogli|marit|coppia|baci|passio|frequent|sposa/i },
-  { label: "Famiglia", color: "rgb(255 184 0)", re: /fratel|sorell|madre|padre|figli|nonn|zi[oa]|cugin|famig|genitor|matrig|patrig/i },
-  { label: "Amicizia", color: "rgb(0 191 102)", re: /amic|alleat|compagn|conoscent|sosten|consigli|collegh/i },
-  { label: "Ostilit\u00e0", color: "rgb(220 80 80)", re: /nemic|rival|inimic|antagon|sospett|tradiment|guerra|odi[oa]/i },
-];
-const catOf = (tipo: string) => CATS.find((c) => c.re.test(tipo)) || { label: "Altro", color: "rgb(138 148 158)" };
+// Le categorie dei legami (con i loro colori) e la fusione degli alias («Wake» = «Alan Wake») stanno in lib/memory.ts.
+// chipText accorcia il tipo per la chip: «moglie di» -> «moglie» (il «di chi» si legge dalla riga).
+const chipText = (tipo: string) => tipo.replace(/\s+(di|of|per|da|del|dello|della|dei|degli|delle|in|con)$/i, "").trim();
 
 function Storia({ card, focus, setFocus }: { card: Card; focus: string | null; setFocus: (s: string | null) => void }) {
   if (card.relazioni.length === 0) return <p className="mt-4 text-sm text-on-surface-variant">{t("Nessuna relazione ancora: premi \"Aggiorna memoria\" per estrarre i legami tra i personaggi.")}</p>;
@@ -112,13 +108,27 @@ function Storia({ card, focus, setFocus }: { card: Card; focus: string | null; s
   for (const e of edges) for (const x of e.tipi) { const c = catOf(x.tipo); if (!legend.some((l) => l.label === c.label)) legend.push(c); }
   const it = focus ? byKey.get(focus) : undefined;
   const rels = focus ? card.relazioni.filter((r) => nrm(r.da) === focus || nrm(r.verso) === focus) : [];
+  // i legami raggruppati per personaggio: una riga per persona, chip colorata per categoria, capitoli in cui appare
+  const bonds = new Map<string, { nome: string; chips: { key: string; label: string; color: string }[]; caps: number[] }>();
+  for (const r of rels) {
+    const mine = nrm(r.da) === focus; // il tipo descrive sempre «da»: se il focus è «da», si mostra la frase intera
+    const other = mine ? r.verso : r.da;
+    const k = nrm(other);
+    const row = bonds.get(k) || { nome: other, chips: [], caps: [] };
+    const cat = catOf(r.tipo);
+    const label = mine ? r.tipo + " " + other : chipText(r.tipo);
+    const ck = cat.label + "|" + label.toLowerCase();
+    if (!row.chips.some((c) => c.key === ck)) row.chips.push({ key: ck, label, color: cat.color });
+    if (!row.caps.includes(r.n)) row.caps.push(r.n);
+    bonds.set(k, row);
+  }
   return (
     <div className="mt-2">
-      <svg viewBox={"0 0 " + W + " " + H} className="mx-auto mt-2 w-full max-w-[560px]" role="img" aria-label={t("Grafo dei personaggi")}>
+      <svg viewBox={"0 0 " + W + " " + H} className="mx-auto mt-2 w-full max-w-[560px]" role="img" aria-label={t("Rete dei personaggi")}>
         {edges.map((e, i) => {
           const A = pos.get(e.a)!, B = pos.get(e.b)!;
           const c = catOf(e.tipi[0].tipo);
-          const label = e.tipi.map((x) => x.tipo).join(" \u00b7 ").slice(0, 44);
+          const label = e.tipi.map((x) => chipText(x.tipo)).join(" \u00b7 ").slice(0, 44);
           return (
             <g key={"e" + i}>
               <line x1={A.x} y1={A.y} x2={B.x} y2={B.y} stroke={c.color} strokeWidth={2} />
@@ -155,8 +165,16 @@ function Storia({ card, focus, setFocus }: { card: Card; focus: string | null; s
           {rels.length > 0 && (
             <>
               <p className="mt-3 font-semibold">{t("Legami")}</p>
-              <ul className="mt-1 space-y-1 text-sm">
-                {rels.map((r, i) => <li key={i}><span className="text-xs text-on-surface-variant">{t("Cap. {n}", { n: r.n })}</span> {nrm(r.da) === focus ? r.verso : r.da} \u00b7 <span className="font-medium">{r.tipo}</span></li>)}
+              <ul className="mt-2 space-y-2 text-sm">
+                {[...bonds.values()].map((row, i) => (
+                  <li key={i} className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-medium">{row.nome}</span>
+                    {row.chips.map((c) => (
+                      <span key={c.key} className="rounded-full px-2 py-0.5 text-xs font-medium" style={{ background: c.color, color: "rgb(var(--c-surface))" }}>{c.label}</span>
+                    ))}
+                    <span className="text-xs text-on-surface-variant">{row.caps.map((n) => t("cap. {n}", { n })).join(", ")}</span>
+                  </li>
+                ))}
               </ul>
             </>
           )}

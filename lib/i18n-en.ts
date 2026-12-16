@@ -506,6 +506,7 @@ export const EN: Record<string, string> = {
   "Se attiva, le tue note e le frasi evidenziate entrano nel contesto delle chat sul libro (solo capitoli già letti): l'AI le usa per capirti meglio e per parlare delle tue annotazioni. Nulla parte da solo: i testi viaggiano solo quando fai una domanda.": "When on, your notes and highlighted sentences become part of the context of the book chats (chapters already read only): the AI uses them to understand you better and to discuss your annotations. Nothing is sent on its own: the texts travel only when you ask a question.",
   "Usa le mie annotazioni nelle chat sul libro": "Use my annotations in the book chats",
   "Storia": "Story",
+  "Rete dei personaggi": "Character network",
   "Nessuna relazione ancora: premi \"Aggiorna memoria\" per estrarre i legami tra i personaggi.": "No relationships yet: tap \"Update memory\" to extract the links between characters.",
   "Amore": "Love",
   "Famiglia": "Family",
