@@ -3,6 +3,7 @@ import { AiError, chat } from "./llm";
 import { EXTRACT_SYSTEM, cleanExtracted, parseLoose } from "./prompts";
 import type { Work } from "./library";
 import { activeProfile } from "./aiconfig";
+import { aiTitle } from "./privacy";
 import { t } from "@/lib/i18n";
 
 // Memoria narrativa: una "scheda" per ogni capitolo analizzato, salvata sul dispositivo.
@@ -49,7 +50,7 @@ async function callExtract(title: string, chapter: number, current: number, text
   for (const cheap of [true, false]) {
     try {
       const resp = await chat({
-        system: EXTRACT_SYSTEM(title.slice(0, 120)),
+        system: EXTRACT_SYSTEM(aiTitle(title)),
         messages: [{ role: "user", content: `BRANO (capitolo ${chapter}):\n${text.slice(0, 7000)}` }],
         maxTokens: 1400, temperature: 0.1, cheap, bulk: true,
       });

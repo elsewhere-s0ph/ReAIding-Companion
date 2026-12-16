@@ -9,6 +9,7 @@ import Locale from "./locale";
 import { autoMemOn, setAutoMem } from "@/lib/automem";
 import { annAIOn, setAnnAI } from "@/lib/annotations";
 import { posShieldOn, setPosShield } from "@/lib/position";
+import { titleAIOn, setTitleAI } from "@/lib/privacy";
 import { chooseLang, getLang, numLocale, t } from "@/lib/i18n";
 
 export default function Impostazioni() {
@@ -25,9 +26,10 @@ export default function Impostazioni() {
   const [autoMem, setAutoMemState] = useState(false);
   const [annAI, setAnnAIState] = useState(false);
   const [posShield, setPosShieldState] = useState(true);
+  const [titleAI, setTitleAIState] = useState(false);
   const [gpu, setGpu] = useState<boolean | null>(null); // WebGPU disponibile? (null = controllo in corso)
 
-  useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setAutoMemState(autoMemOn()); setAnnAIState(annAIOn()); setPosShieldState(posShieldOn()); }, []);
+  useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setAutoMemState(autoMemOn()); setAnnAIState(annAIOn()); setPosShieldState(posShieldOn()); setTitleAIState(titleAIOn()); }, []);
   useEffect(() => { localSupport().then((s) => setGpu(s.webgpu)); }, []);
   if (!cfg || !draft) return <main><TopBar title={t("Impostazioni")} /></main>;
 
@@ -274,6 +276,14 @@ export default function Impostazioni() {
           <span className="text-sm">{t("Limita l'AI alla tua posizione di lettura")}</span>
         </label>
         <p className="mt-2 text-sm text-on-surface-variant">{t("Il capitolo più recente entra nel contesto della chat solo fino al punto in cui sei arrivato, come il resto dello Spoiler Shield. La posizione si ricorda da sola mentre leggi e non torna mai indietro.")}</p>
+      </section>
+      <section className="card mt-4">
+        <h2 className="text-lg font-bold">{t("Privacy del titolo")}</h2>
+        <label className="mt-3 flex items-start gap-3">
+          <input type="checkbox" checked={titleAI} onChange={(e) => { setTitleAI(e.target.checked); setTitleAIState(e.target.checked); }} className="mt-1 h-5 w-5 shrink-0 accent-primary" />
+          <span className="text-sm">{t("Comunica all'AI il titolo del libro")}</span>
+        </label>
+        <p className="mt-2 text-sm text-on-surface-variant">{t("Di default il titolo non viene mai inviato all'AI: chat e memoria funzionano uguale, ma i modelli non possono riconoscere il libro dal titolo e usarne la conoscenza (per esempio gli spoiler). Attivala solo se preferisci condividerlo.")}</p>
       </section>
 
       <button onClick={rimuovi} className="btn btn-danger btn-sm mt-6"><Icon name="trash" className="h-4 w-4" />{t("Rimuovi chiave da questo dispositivo")}</button>

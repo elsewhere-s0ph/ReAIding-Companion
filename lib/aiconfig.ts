@@ -30,7 +30,7 @@ export function loadConfig(): AiConfig {
     const c = JSON.parse(localStorage.getItem(KEY) || "null") as AiConfig | null;
     if (c && PROVIDERS.some((p) => p.id === c.provider) && c.profiles) return c;
   } catch { /* ignora */ }
-  return { provider: "anthropic", profiles: {} };
+  return { provider: "gemini", profiles: {} }; // default consigliato: piano gratuito ampio
 }
 export function saveConfig(c: AiConfig) {
   try { localStorage.setItem(KEY, JSON.stringify(c)); } catch { /* ignora */ }

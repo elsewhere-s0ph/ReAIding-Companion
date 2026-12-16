@@ -5,11 +5,21 @@ import { listBooks, removeWork, setProgress, type BookMeta } from "@/lib/library
 import Cover from "../copertina";
 import { Empty, Icon, TopBar, Wavy } from "../ui";
 import { t } from "@/lib/i18n";
+import { hasKey } from "@/lib/aiconfig";
 
 export default function Libreria() {
   const [works, setWorks] = useState<BookMeta[] | null>(null);
   const refresh = () => listBooks().then(setWorks);
   useEffect(() => { refresh(); }, []);
+  // Onboarding chiave: se non c'è una chiave AI, propone Gemini (chiave gratuita) finché non viene chiusa
+  const [onb, setOnb] = useState(false);
+  useEffect(() => {
+    const upd = () => { let off = false; try { off = localStorage.getItem("rc_onb") === "1"; } catch { /* ignora */ } setOnb(!off && !hasKey()); };
+    upd();
+    window.addEventListener("rc-ai", upd);
+    return () => window.removeEventListener("rc-ai", upd);
+  }, []);
+  const dismissOnb = () => { try { localStorage.setItem("rc_onb", "1"); } catch { /* ignora */ } setOnb(false); };
 
   async function setRead(w: BookMeta, n: number) {
     if (n > w.maxRead + 1 && !window.confirm(t("Segni come letti i capitoli fino al {n}.\n\nL'AI potrà usare e rivelarti tutto ciò che succede fino a lì. Confermi?", { n }))) { refresh(); return; }
@@ -27,6 +37,24 @@ export default function Libreria() {
           <Link href="/cerca" aria-label={t("Cerca in tutti i libri letti")} className="icon-btn"><Icon name="search" /></Link>
           <Link href="/aggiungi-file" aria-label={t("Aggiungi un libro")} className="fab bg-tertiary-container text-on-tertiary-container"><Icon name="add" /></Link>
         </>} />
+      {onb && (
+        <section className="card mt-4 border border-outline-variant">
+          <div className="flex items-start justify-between gap-2">
+            <h2 className="flex items-center gap-2 text-lg font-bold"><Icon name="spark" className="h-5 w-5 shrink-0 text-primary" />{t("Collega la tua AI")}</h2>
+            <button onClick={dismissOnb} aria-label={t("Chiudi")} className="icon-btn h-10 w-10"><Icon name="close" /></button>
+          </div>
+          <p className="mt-2 text-sm text-on-surface-variant">{t("Per chiedere ai tuoi libri serve una chiave AI gratuita. Consigliamo Google Gemini: piano gratuito ampio, chiave in un tocco con l'account Google.")}</p>
+          <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm">
+            <li>{t("Apri aistudio.google.com/apikey e crea una chiave gratuita.")}</li>
+            <li>{t("Apri le Opzioni: trovi già Gemini pronto, incolla la chiave e premi «Salva e prova».")}</li>
+          </ol>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="btn btn-tonal"><Icon name="spark" className="h-5 w-5" />{t("Crea la chiave Gemini")}</a>
+            <Link href="/impostazioni" className="btn btn-filled">{t("Apri le Opzioni")}</Link>
+          </div>
+          <button onClick={dismissOnb} className="btn btn-text btn-sm mt-2">{t("Non ora")}</button>
+        </section>
+      )}
       {works === null && <p className="mt-6 text-sm text-on-surface-variant">{t("Caricamento...")}</p>}
       {works?.length === 0 && (
         <Empty icon="book" title={t("Nessun libro")}>

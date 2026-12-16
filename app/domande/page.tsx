@@ -4,6 +4,7 @@ import { listBooks, getWork, type BookMeta, type Work } from "@/lib/library";
 import { applyShield, chunkWork, search, searchHybrid, type EmbIndex } from "@/lib/rag";
 import { buildIndex, embedQuery, getIndex } from "@/lib/embed";
 import { askAI, sampleSpread } from "@/lib/ask";
+import { aiTitle } from "@/lib/privacy";
 import { Empty, TopBar } from "../ui";
 
 export default function Domande() {
@@ -72,7 +73,7 @@ export default function Domande() {
       if (hits.length === 0) {
         setAnswer("Fino al punto in cui sei arrivato non ho trovato nulla su questo: potrebbe non essere ancora stato spiegato.");
       } else {
-        setAnswer(await askAI(work.title, current, question, hits));
+        setAnswer(await askAI(aiTitle(work.title), current, question, hits));
       }
     } catch (e: any) {
       setStatus(e?.message || "Errore. Controlla che il backend sia collegato.");

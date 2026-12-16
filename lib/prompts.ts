@@ -4,7 +4,7 @@ export type Note = { chapter: number; text: string };
 export type HistoryItem = { role: "user" | "assistant"; content: string; chapter: number };
 
 export const ASK_SYSTEM = (title: string, chapter: number) =>
-  `You are a reading companion. The reader is reading "${title}" and has reached chapter ${chapter}.
+  `You are a reading companion. The reader is reading ${title ? 'a book titled "' + title + '"' : "a book"} and has reached chapter ${chapter}.
 RULES:
 1. Answer using ONLY the PASSAGES (and any NOTES) provided by the user. Do not use any outside knowledge about the book, even if you know it: it may contain events from chapters the reader has not read yet.
 2. Never hint at or anticipate what happens later.
@@ -51,7 +51,7 @@ export function buildAsk(title: string, current: number, question: string, passa
 
 // --- Memoria narrativa ---
 export const EXTRACT_SYSTEM = (title: string) =>
-  `Sei un assistente che prepara la scheda di un libro. Leggi il brano di "${title}" e rispondi SOLO con un oggetto JSON valido, senza testo prima o dopo, con questa forma (le chiavi JSON restano ESATTAMENTE in italiano; i testi dentro scrivili nella stessa lingua del brano):
+  `Sei un assistente che prepara la scheda di un libro. Leggi il brano ${title ? 'di "' + title + '"' : "di un libro"} e rispondi SOLO con un oggetto JSON valido, senza testo prima o dopo, con questa forma (le chiavi JSON restano ESATTAMENTE in italiano; i testi dentro scrivili nella stessa lingua del brano):
 {"personaggi":[{"nome":"","descrizione":""}],"luoghi":[{"nome":"","descrizione":""}],"oggetti":[{"nome":"","descrizione":""}],"eventi":[""],"misteri":[""],"relazioni":[{"da":"","verso":"","tipo":""}],"riassunto":""}
 REGOLE:
 1. Usa SOLO ciò che è scritto nel brano. Nessuna conoscenza esterna sul libro.

@@ -6,6 +6,7 @@ import type { Msg } from "./chat";
 import { loadMem, notesFor, summariesFor } from "./memory";
 import { loadAnn, annForAI, annAIOn } from "./annotations";
 import { loadPos, posShieldOn } from "./position";
+import { aiTitle } from "./privacy";
 import { activeProfile } from "./aiconfig";
 import { t } from "@/lib/i18n";
 
@@ -52,6 +53,6 @@ export async function answer(
     if (sums.length > 0) hits = sampleSpread(chunks, current, 4, maxChars);
   }
   if (hits.length === 0 && notes.length === 0 && sums.length === 0 && reader.length === 0) return t("Fino al punto in cui sei arrivato non ho trovato nulla su questo: potrebbe non essere ancora stato spiegato.");
-  return askAI(work.title, current, question, hits, spread ? [] : items, notes, sums, reader);
+  return askAI(aiTitle(work.title), current, question, hits, spread ? [] : items, notes, sums, reader);
 }
 
