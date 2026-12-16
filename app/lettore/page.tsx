@@ -165,6 +165,24 @@ export default function Lettore() {
     window.addEventListener("scroll", close, { passive: true });
     return () => window.removeEventListener("scroll", close);
   }, [sel]);
+  // su telefono il solo touchend non basta: i WebView aprono il menu nativo e i tempi cambiano,
+  // quindi la barra segue la selezione anche con selectionchange e si chiude quando la selezione sparisce
+  const selEndRef = useRef(selEnd);
+  selEndRef.current = selEnd;
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onChange = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        const s = window.getSelection();
+        const art = articleRef.current;
+        if (!s || s.isCollapsed || !art || !art.contains(s.anchorNode)) { setSel(null); return; }
+        selEndRef.current();
+      }, 350);
+    };
+    document.addEventListener("selectionchange", onChange);
+    return () => { document.removeEventListener("selectionchange", onChange); if (timer) clearTimeout(timer); };
+  }, []);
   function saveLook(l: Look) {
     // con "solo per questo libro" attivo l'aspetto si salva sul libro, non sul default
     try { localStorage.setItem(own && work ? lookKey(work.id) : "rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
@@ -385,7 +403,9 @@ export default function Lettore() {
     if (end - start < 2 || start < 0) { setSel(null); return; }
     const rect = r.getBoundingClientRect();
     const w = 232;
-    setSel({ start, end, quote: r.toString().replace(/\s+/g, " ").trim().slice(0, 300), x: Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), Math.max(8, window.innerWidth - 8 - w)), y: rect.top > 64 ? rect.top - 52 : rect.bottom + 10 });
+    setSel({ start, end, quote: r.toString().replace(/\s+/g, " ").trim().slice(0, 300), x: Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), Math.max(8, window.innerWidth - 8 - w)), const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+    const touchY = Math.min(rect.bottom + 12, Math.max(8, window.innerHeight - 60));
+    setSel({ start, end, quote: r.toString().replace(/\s+/g, " ").trim().slice(0, 300), x: Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), Math.max(8, window.innerWidth - 8 - w)), y: coarse ? touchY : rect.top > 64 ? rect.top - 52 : rect.bottom + 10 });
   }
   // Esporta i segnalibri in Markdown: stesso salvataggio del backup (su Android apre il selettore di sistema)
   async function esportaBm() {
@@ -463,7 +483,9 @@ export default function Lettore() {
         </div>
       )}
       {panel && (
-        <section className="card mx-auto mt-4 max-w-[68ch] space-y-3" aria-label={panel === "aa" ? t("Aspetto del testo") : panel === "find" ? t("Cerca nel libro") : panel === "bm" ? t("Segnalibri") : t("Annotazioni")}>
+        <>
+          <div className="fixed inset-0 z-30 bg-black/30" onClick={() => { if (panel) toggle(panel); }} aria-hidden="true" />
+          <section className="card fixed left-1/2 top-1/2 z-40 max-h-[76vh] w-[min(68ch,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 space-y-3 overflow-y-auto overscroll-contain shadow-[0_12px_48px_rgb(0_0_0/0.35)]" aria-label={panel === "aa" ? t("Aspetto del testo") : panel === "find" ? t("Cerca nel libro") : panel === "bm" ? t("Segnalibri") : t("Annotazioni")}>
           {panel === "aa" && (<>
             <label className="flex cursor-pointer items-center justify-between gap-2">
               <span className="text-sm font-bold">{t("Solo per questo libro")}</span>
@@ -542,7 +564,8 @@ export default function Lettore() {
                   </li>))}
               </ul>}
           </>)}
-        </section>
+          </section>
+        </>
       )}
 
       {(autoMem.running || autoMem.error) && (
