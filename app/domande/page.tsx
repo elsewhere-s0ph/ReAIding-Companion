@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { listBooks, getWork, type BookMeta, type Work } from "@/lib/library";
-import { applyShield, chunkWork, search, searchHybrid, type EmbIndex } from "@/lib/rag";
+import { applyShield, chunkWork, search, searchHybrid, type EmbIndex, type Hit } from "@/lib/rag";
 import { buildIndex, embedQuery, getIndex } from "@/lib/embed";
 import { askAI, sampleSpread } from "@/lib/ask";
 import { aiTitle } from "@/lib/privacy";
@@ -61,7 +61,7 @@ export default function Domande() {
     if (!work) return;
     setThinking(true); setAnswer(""); setRes(null); setStatus("");
     try {
-      let hits: { chapter: number; text: string; id: string; score: number }[] = [];
+      let hits: Hit[] = [];
       if (spread) {
         const sp = sampleSpread(chunks, current);
         hits = sp.map((c) => ({ ...c, score: 0 }));
