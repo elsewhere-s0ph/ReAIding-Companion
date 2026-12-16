@@ -4,6 +4,7 @@ import { embedQuery, getIndex } from "./embed";
 import { askAI, sampleSpread } from "./ask";
 import type { Msg } from "./chat";
 import { loadMem, notesFor, summariesFor } from "./memory";
+import { loadAnn, annForAI, annAIOn } from "./annotations";
 import { activeProfile } from "./aiconfig";
 import { t } from "@/lib/i18n";
 
@@ -38,12 +39,15 @@ export async function answer(
   let sums: { chapter: number; text: string }[] = [];
   let mem = {} as Awaited<ReturnType<typeof loadMem>>;
   try { mem = await loadMem(work.id); notes = notesFor(mem, current, query, spread); } catch { notes = []; }
+  // Annotazioni del lettore (solo se lo permette nelle Opzioni): mai oltre il capitolo corrente
+  let reader: { chapter: number; text: string }[] = [];
+  try { if (annAIOn()) reader = annForAI(await loadAnn(work.id), current); } catch { reader = []; }
   // Domanda globale + riassunti disponibili (solo con AI esterna): riassunti + pochi passaggi distribuiti, invece dei soli passaggi trovati
   if ((spread || isGlobalQuestion(question)) && activeProfile().provider !== "local") {
     try { sums = await summariesFor(mem, work.id, current); } catch { sums = []; }
     if (sums.length > 0) hits = sampleSpread(chunks, current, 4);
   }
-  if (hits.length === 0 && notes.length === 0 && sums.length === 0) return t("Fino al punto in cui sei arrivato non ho trovato nulla su questo: potrebbe non essere ancora stato spiegato.");
-  return askAI(work.title, current, question, hits, spread ? [] : items, notes, sums);
+  if (hits.length === 0 && notes.length === 0 && sums.length === 0 && reader.length === 0) return t("Fino al punto in cui sei arrivato non ho trovato nulla su questo: potrebbe non essere ancora stato spiegato.");
+  return askAI(work.title, current, question, hits, spread ? [] : items, notes, sums, reader);
 }
 

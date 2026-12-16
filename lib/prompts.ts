@@ -12,16 +12,17 @@ RULES:
 4. LANGUAGE: always answer in the same language as the reader's QUESTION, even if the book or the passages are in another language. Be clear and conversational, in a few sentences. The more detail the passages contain, the more detailed the answer can be.
 5. There may be a previous conversation: it helps you understand what the question refers to (for example "he", "and then?"). For facts, use the passages provided and what was already said in the conversation.
 6. There may be NOTES FROM THE BOOK SHEET and CHAPTER SUMMARIES: short summaries of chapters already read, created by an AI. Use them to complete the answer (for questions about the whole story so far, they are your main source), but if they contradict the passages, the passages win.
-7. When you state a fact, cite the chapter in parentheses, like (ch. 3) or (chs. 2-4); in Italian write (cap. 3) or (capp. 2-4). Cite only chapters that appear in the passages, notes or summaries provided.`;
+7. When you state a fact, cite the chapter in parentheses, like (ch. 3) or (chs. 2-4); in Italian write (cap. 3) or (capp. 2-4). Cite only chapters that appear in the passages, notes or summaries provided.
+8. There may be READER'S NOTES: the reader's own annotations (highlights and personal notes) about chapters already read. They are the reader's thoughts, not book text: use them to understand what the reader cares about and to discuss them when asked, but never present them as facts from the book.`;
 
 // "lim": limiti più stretti per i modelli sul dispositivo (contesto di soli 4096 token)
 export type AskLimits = { pass: number; chars: number; total: number; notes: number; hist: number; sum: number };
 export const DEFAULT_LIMITS: AskLimits = { pass: 14, chars: 1200, total: 14000, notes: 16, hist: 6, sum: 16000 };
 export const LOCAL_LIMITS: AskLimits = { pass: 4, chars: 700, total: 2800, notes: 5, hist: 2, sum: 0 };
 
-export function buildAsk(title: string, current: number, question: string, passages: Passage[], history: HistoryItem[], notes: Note[], lim: AskLimits = DEFAULT_LIMITS, summaries: Note[] = []) {
+export function buildAsk(title: string, current: number, question: string, passages: Passage[], history: HistoryItem[], notes: Note[], lim: AskLimits = DEFAULT_LIMITS, summaries: Note[] = [], readerNotes: Note[] = []) {
   // Barriere Spoiler Shield: nulla oltre il capitolo corrente
-  if (passages.some((p) => !(p.chapter <= current)) || history.some((m) => !(m.chapter <= current)) || notes.some((n) => !(n.chapter <= current)) || summaries.some((n) => !(n.chapter <= current))) {
+  if (passages.some((p) => !(p.chapter <= current)) || history.some((m) => !(m.chapter <= current)) || notes.some((n) => !(n.chapter <= current)) || summaries.some((n) => !(n.chapter <= current)) || readerNotes.some((n) => !(n.chapter <= current))) {
     throw new Error("Contenuto oltre il capitolo corrente: richiesta bloccata dallo Spoiler Shield.");
   }
   const q = question.slice(0, 500).trim();
@@ -31,7 +32,9 @@ export function buildAsk(title: string, current: number, question: string, passa
   let sumUsed = 0;
   const sums = lim.sum > 0 ? [...summaries].reverse().filter((n) => (sumUsed += n.text.length) <= lim.sum).reverse() : [];
   const sumText = sums.length ? "CHAPTER SUMMARIES (chapters already read):\n" + sums.map((n) => `- (ch. ${n.chapter}) ${n.text}`).join("\n") + "\n\n" : "";
-  const noteText = sumText + (nts.length ? "NOTES FROM THE BOOK SHEET:\n" + nts.map((n) => `- (ch. ${n.chapter}) ${n.text.slice(0, 300)}`).join("\n") + "\n\n" : "");
+  const rd = readerNotes.slice(0, lim.notes);
+  const rdText = rd.length ? "READER'S NOTES (the reader's own annotations, not book text):" + "\n" + rd.map((n) => "- (ch. " + n.chapter + ") " + n.text.slice(0, 300)).join("\n") + "\n\n" : "";
+  const noteText = sumText + rdText + (nts.length ? "NOTES FROM THE BOOK SHEET:\n" + nts.map((n) => `- (ch. ${n.chapter}) ${n.text.slice(0, 300)}`).join("\n") + "\n\n" : "");
   let used = 0;
   const context = pass.map((p, i) => {
     const t = p.text.slice(0, lim.chars); used += t.length;

@@ -7,6 +7,7 @@ import { localSupport } from "@/lib/localllm";
 import { Icon, TopBar } from "../ui";
 import Locale from "./locale";
 import { autoMemOn, setAutoMem } from "@/lib/automem";
+import { annAIOn, setAnnAI } from "@/lib/annotations";
 import { chooseLang, getLang, numLocale, t } from "@/lib/i18n";
 
 export default function Impostazioni() {
@@ -21,9 +22,10 @@ export default function Impostazioni() {
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const usage = useUsage();
   const [autoMem, setAutoMemState] = useState(false);
+  const [annAI, setAnnAIState] = useState(false);
   const [gpu, setGpu] = useState<boolean | null>(null); // WebGPU disponibile? (null = controllo in corso)
 
-  useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setAutoMemState(autoMemOn()); }, []);
+  useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setAutoMemState(autoMemOn()); setAnnAIState(annAIOn()); }, []);
   useEffect(() => { localSupport().then((s) => setGpu(s.webgpu)); }, []);
   if (!cfg || !draft) return <main><TopBar title={t("Impostazioni")} /></main>;
 
@@ -254,6 +256,14 @@ export default function Impostazioni() {
         <p className="mt-2 text-sm text-on-surface-variant">{provider === "local"
           ? t("Non disponibile con l'AI sul dispositivo: la memoria richiede un'AI esterna.")
           : t("Quando passi al capitolo successivo, l'app analizza in background i capitoli che hai finito (fino a 3 per volta). Usa richieste e token del tuo provider: con un piano gratuito può esaurire la quota giornaliera. Se qualcosa va storto si ferma da sola; resta sempre il pulsante in Memoria.")}</p>
+      </section>
+      <section className="card mt-4">
+        <h2 className="text-lg font-bold">{t("L'AI può leggere le tue annotazioni")}</h2>
+        <label className="mt-3 flex items-start gap-3">
+          <input type="checkbox" checked={annAI} onChange={(e) => { setAnnAI(e.target.checked); setAnnAIState(e.target.checked); }} className="mt-1 h-5 w-5 shrink-0 accent-primary" />
+          <span className="text-sm">{t("Usa le mie annotazioni nelle chat sul libro")}</span>
+        </label>
+        <p className="mt-2 text-sm text-on-surface-variant">{t("Se attiva, le tue note e le frasi evidenziate entrano nel contesto delle chat sul libro (solo capitoli già letti): l'AI le usa per capirti meglio e per parlare delle tue annotazioni. Nulla parte da solo: i testi viaggiano solo quando fai una domanda.")}</p>
       </section>
 
       <button onClick={rimuovi} className="btn btn-danger btn-sm mt-6"><Icon name="trash" className="h-4 w-4" />{t("Rimuovi chiave da questo dispositivo")}</button>

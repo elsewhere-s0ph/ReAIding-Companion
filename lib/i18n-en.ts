@@ -504,4 +504,5 @@ export const EN: Record<string, string> = {
   "Cambia colore": "Change colour",
   "L'AI può leggere le tue annotazioni": "The AI can read your annotations",
   "Se attiva, le tue note e le frasi evidenziate entrano nel contesto delle chat sul libro (solo capitoli già letti): l'AI le usa per capirti meglio e per parlare delle tue annotazioni. Nulla parte da solo: i testi viaggiano solo quando fai una domanda.": "When on, your notes and highlighted sentences become part of the context of the book chats (chapters already read only): the AI uses them to understand you better and to discuss your annotations. Nothing is sent on its own: the texts travel only when you ask a question.",
+  "Usa le mie annotazioni nelle chat sul libro": "Use my annotations in the book chats",
 };
