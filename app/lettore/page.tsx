@@ -1,16 +1,17 @@
 "use client";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { getWork, setLastOpened, setProgress, type Work } from "@/lib/library";
 import { chunkWork } from "@/lib/rag";
 import Conversazione from "../conversazione";
 import { Empty, Icon, TopBar } from "../ui";
 import { loadBm, markDeleted, newBm, saveBm, visibleBm, type Bookmark } from "@/lib/bookmarks";
+import { loadAnn, saveAnn, visibleAnn, newHl, newNote, markDeleted as markAnnDeleted, type Ann } from "@/lib/annotations";
 import { useRateWait } from "@/lib/ratewait";
 import { autoMemOn, autoUpdateMemory, useAutoMemStatus } from "@/lib/automem";
 import { addReadTime, loadStats } from "@/lib/stats";
 import { getSearches, pushSearch } from "@/lib/searchhist";
-import { bookmarksMarkdown, fileName } from "@/lib/exportnotes";
+import { annotationsMarkdown, bookmarksMarkdown, fileName } from "@/lib/exportnotes";
 import { saveFile } from "@/lib/savefile";
 import { t } from "@/lib/i18n";
 
@@ -65,6 +66,9 @@ function loadLook(id: string): { look: Look; own: boolean } {
 const esc = (x: string) => x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const chip = (on: boolean) => `chip ${on ? "!bg-secondary-container !text-on-secondary-container" : ""}`;
 
+// I cinque colori delle evidenziazioni (gli stessi rgb di .rc-hl-* in globals.css)
+const HL_COLORS = ["rgb(255 214 10 / .45)", "rgb(0 191 102 / .32)", "rgb(41 171 246 / .32)", "rgb(240 98 146 / .32)", "rgb(158 106 226 / .32)"];
+
 export default function Lettore() {
   const [work, setWork] = useState<Work | null>(null);
   const [state, setState] = useState<"loading" | "missing" | "ok">("loading");
@@ -72,7 +76,7 @@ export default function Lettore() {
   const [maxRead, setMaxRead] = useState(1); // limite Spoiler Shield
   const [size, setSize] = useState(18);
   const [open, setOpen] = useState(false);
-  const [panel, setPanel] = useState<null | "aa" | "find" | "bm">(null);
+  const [panel, setPanel] = useState<null | "aa" | "find" | "bm" | "ann">(null);
   const [look, setLook] = useState<Look>(DEF_LOOK);
   const [own, setOwn] = useState(false); // questo libro ha un aspetto suo?
   const [query, setQuery] = useState("");
@@ -83,6 +87,11 @@ export default function Lettore() {
   const [immerse, setImmerse] = useState(false);
   const [awake, setAwake] = useState(false);
   const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean }>({ tick: 0 });
+  const [anns, setAnns] = useState<Ann[]>([]);
+  const [sel, setSel] = useState<{ start: number; end: number; quote: string; x: number; y: number } | null>(null);
+  const [edit, setEdit] = useState<Ann | null>(null);
+  const [draftNote, setDraftNote] = useState("");
+  const [editBox, setEditBox] = useState<{ x: number; y: number } | null>(null);
   const articleRef = useRef<HTMLElement>(null);
   const autoMem = useAutoMemStatus();
   const rateWait = useRateWait();
@@ -93,6 +102,7 @@ export default function Lettore() {
     getWork(id).then((w) => {
       if (!w) { setState("missing"); return; }
       loadBm(w.id).then(setBms);
+      loadAnn(w.id).then(setAnns);
       const lk = loadLook(w.id); setLook(lk.look); setOwn(lk.own);
       setWork(w); setMaxRead(w.maxRead); setN(Math.min(Math.max(w.current, 1), w.chapters.length)); setState("ok"); setLastOpened(w.id);
       // arrivo dalla ricerca nella libreria: salta al capitolo trovato e accendo l'evidenziazione
@@ -148,6 +158,13 @@ export default function Lettore() {
 
   // uscendo dal libro si esce anche dal fullscreen della modalità immersione
   useEffect(() => () => { try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch { /* ignora */ } }, []);
+  // la barra della selezione si chiude quando scorri: la sua posizione diventerebbe vecchia
+  useEffect(() => {
+    if (!sel) return;
+    const close = () => setSel(null);
+    window.addEventListener("scroll", close, { passive: true });
+    return () => window.removeEventListener("scroll", close);
+  }, [sel]);
   function saveLook(l: Look) {
     // con "solo per questo libro" attivo l'aspetto si salva sul libro, non sul default
     try { localStorage.setItem(own && work ? lookKey(work.id) : "rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
@@ -204,7 +221,37 @@ export default function Lettore() {
   // I paragrafi non dipendono dall'aspetto (font, righi e spaziature stanno sul
   // contenitore): cambiarli non li ricostruisce, e trascinare l'interlinea resta
   // fluido anche sui capitoli lunghi
-  const parags = useMemo(() => chapter?.text.split(/\n+/).map((p, i) => <p key={i}>{hl ? p.split(new RegExp(`(${esc(hl)})`, "i")).map((x, k) => (k % 2 ? <mark key={k} className="rounded bg-tertiary-container px-0.5 text-on-tertiary-container">{x}</mark> : x)) : p}</p>), [chapter, hl]);
+  // I paragrafi non dipendono dall'aspetto (font, righi e spaziature stanno sul
+  // contenitore): qui si applicano solo le evidenziazioni delle annotazioni
+  const parags = useMemo(() => {
+    if (!chapter) return null;
+    const parts = chapter.text.split(/\n+/);
+    const offs: number[] = [];
+    let pos = 0;
+    for (const p of parts) { const at = chapter.text.indexOf(p, pos); offs.push(at); pos = at + p.length; }
+    const hlAnns = visibleAnn(anns).filter((a) => a.kind === "hl" && a.chapter === n);
+    return parts.map((p, i) => {
+      const base = offs[i];
+      const kids: ReactNode[] = [];
+      let cut = 0;
+      const pushPlain = (txt: string) => {
+        if (!txt) return;
+        if (hl) {
+          txt.split(new RegExp("(" + esc(hl) + ")", "i")).forEach((x, k) => { const key = kids.length; kids.push(k % 2 ? <mark key={key} className="rounded bg-tertiary-container px-0.5 text-on-tertiary-container">{x}</mark> : x); });
+        } else kids.push(txt);
+      };
+      for (const a of hlAnns) {
+        const s = a.start - base, e = a.end - base;
+        if (e <= cut || s >= p.length || s < cut) continue;
+        if (s > cut) pushPlain(p.slice(cut, s));
+        const key = kids.length;
+        kids.push(<span key={key} id={"ann-" + a.id} onClick={(ev) => openAnn(ev, a)} className={"rc-hl rc-hl-" + a.color + (a.note ? " rc-hl-note" : "")}>{p.slice(Math.max(0, s), e)}</span>);
+        cut = e;
+      }
+      pushPlain(p.slice(cut));
+      return <p key={i}>{kids}</p>;
+    });
+  }, [chapter, hl, anns, n]);
 
   function go(next: number, to?: { y?: number; find?: boolean }) {
     if (!work || next < 1 || next > work.chapters.length) return;
@@ -244,6 +291,102 @@ export default function Lettore() {
     setBms(next); saveBm(work.id, next); setNote(t("Segnalibro aggiunto."));
   }
   function removeBookmark(id: string) { if (!work) return; const next = markDeleted(bms, id); setBms(next); saveBm(work.id, next); }
+
+  // --- Annotazioni: evidenziazioni e note sul testo ---
+  function persist(list: Ann[]) { setAnns(list); if (work) saveAnn(work.id, list); }
+  function lastColor(): number { try { const c = Number(localStorage.getItem("rc_ann_color")); return c >= 0 && c <= 4 ? c : 0; } catch { return 0; } }
+  function addHl(color: number) {
+    if (!sel || !work) return;
+    persist([...anns, newHl(n, sel.start, sel.end, sel.quote, color)]);
+    try { localStorage.setItem("rc_ann_color", String(color)); } catch { /* ignora */ }
+    try { window.getSelection()?.removeAllRanges(); } catch { /* ignora */ }
+    setSel(null); setNote(t("Evidenziazione aggiunta."));
+  }
+  function noteFromSel() {
+    if (!sel) return;
+    setEdit(newHl(n, sel.start, sel.end, sel.quote, lastColor()));
+    setDraftNote("");
+    setEditBox({ x: Math.min(Math.max(8, sel.x), Math.max(8, window.innerWidth - 268)), y: Math.min(sel.y + 56, Math.max(8, window.innerHeight - 260)) });
+  }
+  function openAnn(ev: { currentTarget: HTMLElement }, a: Ann) {
+    const r = ev.currentTarget.getBoundingClientRect();
+    setEdit(a); setDraftNote(a.note);
+    setEditBox({ x: Math.min(Math.max(8, r.left + r.width / 2 - 130), Math.max(8, window.innerWidth - 268)), y: r.bottom > window.innerHeight - 300 ? Math.max(8, r.top - 240) : r.bottom + 8 });
+    try { window.getSelection()?.removeAllRanges(); } catch { /* ignora */ }
+  }
+  function openChapterNote() {
+    const cur = visibleAnn(anns).find((a) => a.kind === "note" && a.chapter === n);
+    setEdit(cur || newNote(n, ""));
+    setDraftNote(cur?.note || "");
+    setEditBox({ x: Math.min(Math.max(8, window.innerWidth / 2 - 130), Math.max(8, window.innerWidth - 268)), y: 88 });
+  }
+  function saveChapterNote(text: string) {
+    if (!work) return;
+    const clean = text.trim().slice(0, 2000);
+    const cur = anns.find((a) => !a.del && a.kind === "note" && a.chapter === n);
+    let next: Ann[];
+    if (!clean) next = cur ? markAnnDeleted(anns, cur.id) : anns;
+    else if (cur) next = anns.map((a) => (a.id === cur.id ? { ...a, note: clean, ts: Date.now() } : a));
+    else next = [...anns, newNote(n, clean)];
+    persist(next); setEdit(null); setNote(clean ? t("Nota salvata.") : t("Annotazione eliminata."));
+  }
+  function confirmEdit() {
+    if (!edit) return;
+    if (edit.kind === "note") { saveChapterNote(draftNote); return; }
+    const text = draftNote.trim().slice(0, 2000);
+    const next = anns.some((x) => x.id === edit.id)
+      ? anns.map((x) => (x.id === edit.id ? { ...x, note: text, color: edit.color, ts: Date.now() } : x))
+      : [...anns, { ...edit, note: text }];
+    persist(next); setEdit(null); setSel(null);
+    try { window.getSelection()?.removeAllRanges(); } catch { /* ignora */ }
+    setNote(text ? t("Nota salvata.") : t("Evidenziazione aggiunta."));
+  }
+  function removeAnn(id: string) { if (!work) return; persist(markAnnDeleted(anns, id)); setEdit(null); setNote(t("Annotazione eliminata.")); }
+  function goToAnn(a: Ann) {
+    setPanel(null);
+    if (a.kind === "note") { if (a.chapter !== n) go(a.chapter); return; }
+    if (a.chapter === n) { document.getElementById("ann-" + a.id)?.scrollIntoView({ block: "center" }); return; }
+    go(a.chapter);
+    setTimeout(() => { document.getElementById("ann-" + a.id)?.scrollIntoView({ block: "center" }); }, 90);
+  }
+  async function esportaAnn() {
+    if (!work) return;
+    try {
+      await saveFile(fileName(work.title) + "-annotazioni.md", new Blob([annotationsMarkdown(work, visibleAnn(anns))], { type: "text/markdown" }));
+      setNote(t("Annotazioni esportate."));
+    } catch { setNote(t("Non riesco a salvare il file.")); }
+  }
+  // offset di un punto della selezione dentro il suo paragrafo
+  function offsetIn(p: HTMLElement, node: Node, off: number): number {
+    const pre = document.createRange();
+    pre.selectNodeContents(p);
+    try { pre.setEnd(node, off); } catch { return 0; }
+    return pre.toString().length;
+  }
+  // fine della selezione (mouse o tocco): se cade nel capitolo, mostra la barra dei colori
+  function selEnd() {
+    const s = window.getSelection();
+    const art = articleRef.current;
+    if (!s || s.isCollapsed || s.rangeCount === 0 || !chapter || !art || !art.contains(s.anchorNode)) { setSel(null); return; }
+    const r = s.getRangeAt(0);
+    const pOf = (nd: Node | null): HTMLElement | null => { let el: any = nd; while (el && el !== art) { if (el.tagName === "P") return el as HTMLElement; el = el.parentNode; } return null; };
+    const pA = pOf(r.startContainer), pZ = pOf(r.endContainer);
+    const cont = pA?.parentElement;
+    if (!pA || !pZ || pA.parentElement !== pZ.parentElement || !cont) { setSel(null); return; }
+    const parts = chapter.text.split(/\n+/);
+    const offs: number[] = [];
+    let pos = 0;
+    for (const p of parts) { const at = chapter.text.indexOf(p, pos); offs.push(at); pos = at + p.length; }
+    const idx = Array.prototype.indexOf.call(cont.children, pA);
+    const idxZ = Array.prototype.indexOf.call(cont.children, pZ);
+    if (idx < 0 || idxZ < 0 || idx >= offs.length || idxZ >= offs.length) { setSel(null); return; }
+    const start = offs[idx] + offsetIn(pA, r.startContainer, r.startOffset);
+    const end = offs[idxZ] + offsetIn(pZ, r.endContainer, r.endOffset);
+    if (end - start < 2 || start < 0) { setSel(null); return; }
+    const rect = r.getBoundingClientRect();
+    const w = 232;
+    setSel({ start, end, quote: r.toString().replace(/\s+/g, " ").trim().slice(0, 300), x: Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), Math.max(8, window.innerWidth - 8 - w)), y: rect.top > 64 ? rect.top - 52 : rect.bottom + 10 });
+  }
   // Esporta i segnalibri in Markdown: stesso salvataggio del backup (su Android apre il selettore di sistema)
   async function esportaBm() {
     if (!work) return;
@@ -252,7 +395,7 @@ export default function Lettore() {
       setNote(t("Segnalibri esportati."));
     } catch { setNote(t("Non riesco a salvare il file.")); }
   }
-  const toggle = (p: "aa" | "find" | "bm") => { if (panel === "aa") saveLook(look); setPanel(panel === p ? null : p); setNote(""); };
+  const toggle = (p: "aa" | "find" | "bm" | "ann") => { if (panel === "aa") saveLook(look); setPanel(panel === p ? null : p); setNote(""); };
 
   if (state === "loading") return <main><TopBar title={t("Lettore")} back="/libreria" backLabel={t("Libreria")} /><p className="mt-4 text-sm text-on-surface-variant">{t("Caricamento...")}</p></main>;
   if (state === "missing" || !work || !chapter) return (
@@ -271,6 +414,7 @@ export default function Lettore() {
   const rem = bookSecs >= 60 && charsRead > 0 ? Math.round(((charsTotal - charsRead) * bookSecs) / charsRead) : 0;
   const fmtDur = (s: number) => { const h = Math.floor(s / 3600); const m = Math.round((s % 3600) / 60); return h <= 0 ? m + " min" : m > 0 ? h + " h " + m + " min" : h + " h"; };
   const prog = pct + "%" + (rem > 0 ? " · " + t("ancora ≈ {dur}", { dur: fmtDur(rem) }) : "");
+  const chapterNote = visibleAnn(anns).find((a) => a.kind === "note" && a.chapter === n);
   return (
     <main className={open ? "pb-[28rem]" : "pb-40"}>
       {immerse ? (
@@ -284,14 +428,42 @@ export default function Lettore() {
           <button onClick={toggleImmerse} aria-label={t("Modalità a tutto schermo")} aria-pressed={immerse} className="icon-btn"><Icon name="eye" /></button>
           <button onClick={() => toggle("find")} aria-label={t("Cerca nel libro")} aria-expanded={panel === "find"} className="icon-btn"><Icon name="search" /></button>
           <button onClick={() => toggle("bm")} aria-label={t("Segnalibri")} aria-expanded={panel === "bm"} className="icon-btn"><Icon name="bookmark" /></button>
+          <button onClick={() => toggle("ann")} aria-label={t("Annotazioni")} aria-expanded={panel === "ann"} className="icon-btn"><Icon name="list" /></button>
           <button onClick={() => toggle("aa")} aria-label={t("Aspetto del testo")} aria-expanded={panel === "aa"} className="icon-btn text-base font-semibold">Aa</button>
           <Link href={`/memoria?id=${work.id}`} aria-label={t("Memoria narrativa")} className="icon-btn"><Icon name="bulb" /></Link>
         </div>} />
       )}
       {!immerse && <div className="progress -mx-4 rounded-none md:-mx-8" role="progressbar" aria-label={t("Avanzamento nel libro")} aria-valuenow={n} aria-valuemin={1} aria-valuemax={total}><span style={{ width: `${(n / total) * 100}%` }} /></div>}
 
+      {sel && !edit && (
+        <div className="fixed z-50 flex items-center gap-1 rounded-full bg-surface-high px-2 py-1.5 shadow-[0_6px_24px_rgb(0_0_0/0.25)]" style={{ left: sel.x, top: sel.y }} role="toolbar" aria-label={t("Annotazioni")}>
+          {HL_COLORS.map((c, i) => (
+            <button key={i} onClick={() => addHl(i)} aria-label={t("Evidenzia") + " " + (i + 1)} className="h-8 w-8 rounded-full transition active:scale-95" style={{ background: c }} />
+          ))}
+          <button onClick={noteFromSel} className="ml-1 rounded-full px-3 py-1 text-sm font-semibold text-on-surface-variant hover:bg-on-surface/10">{t("Nota")}</button>
+        </div>
+      )}
+      {edit && (
+        <div className="fixed z-50 w-[260px] max-w-[92vw] rounded-3xl bg-surface-high p-4 shadow-[0_6px_28px_rgb(0_0_0/0.25)]" style={{ left: editBox?.x ?? 16, top: editBox?.y ?? 16 }} role="dialog" aria-label={t("Annotazioni")}>
+          {edit.kind === "hl" && <p className="text-sm italic text-on-surface-variant">{edit.quote}</p>}
+          <textarea value={draftNote} onChange={(e) => setDraftNote(e.target.value)} placeholder={t("Scrivi una nota...")} rows={edit.kind === "note" ? 5 : 3} aria-label={t("La tua nota")}
+            className="mt-2 w-full rounded-2xl border-2 border-transparent bg-surface-lowest p-3 text-base text-on-surface placeholder:text-on-surface-variant/70 focus:border-primary focus:outline-none" />
+          {edit.kind === "hl" && (
+            <div className="mt-2 flex items-center gap-1.5" aria-label={t("Cambia colore")}>
+              {HL_COLORS.map((c, i) => (
+                <button key={i} onClick={() => setEdit({ ...edit, color: i })} aria-label={t("Cambia colore") + " " + (i + 1)} className={"h-7 w-7 rounded-full border-2 transition active:scale-95 " + (edit.color === i ? "border-on-surface" : "border-transparent")} style={{ background: c }} />
+              ))}
+            </div>
+          )}
+          <div className="mt-2 flex items-center justify-between gap-1">
+            <button onClick={confirmEdit} className="btn btn-filled btn-sm">{t("Salva nota")}</button>
+            <button onClick={() => removeAnn(edit.id)} aria-label={t("Elimina annotazione")} className="icon-btn h-10 w-10 text-error"><Icon name="trash" /></button>
+            <button onClick={() => setEdit(null)} aria-label={t("Chiudi")} className="icon-btn h-10 w-10"><Icon name="close" /></button>
+          </div>
+        </div>
+      )}
       {panel && (
-        <section className="card mx-auto mt-4 max-w-[68ch] space-y-3" aria-label={panel === "aa" ? t("Aspetto del testo") : panel === "find" ? t("Cerca nel libro") : t("Segnalibri")}>
+        <section className="card mx-auto mt-4 max-w-[68ch] space-y-3" aria-label={panel === "aa" ? t("Aspetto del testo") : panel === "find" ? t("Cerca nel libro") : panel === "bm" ? t("Segnalibri") : t("Annotazioni")}>
           {panel === "aa" && (<>
             <label className="flex cursor-pointer items-center justify-between gap-2">
               <span className="text-sm font-bold">{t("Solo per questo libro")}</span>
@@ -353,6 +525,23 @@ export default function Lettore() {
                   </li>))}
               </ul>}
           </>)}
+          {panel === "ann" && (<>
+            <button onClick={openChapterNote} className="btn btn-tonal w-full"><Icon name="bulb" className="h-5 w-5" />{t("Nota su questo capitolo")}</button>
+            {visibleAnn(anns).length > 0 && (
+              <button onClick={esportaAnn} className="btn btn-outlined btn-sm w-full"><Icon name="download" className="h-4 w-4" />{t("Esporta annotazioni")}</button>
+            )}
+            {note && <p role="status" className="text-sm text-on-surface-variant">{note}</p>}
+            {visibleAnn(anns).length === 0 ? <p className="text-sm text-on-surface-variant">{t("Nessuna annotazione. Seleziona una frase nel testo per evidenziarla o aggiungere una nota.")}</p> :
+              <ul className="max-h-64 space-y-1 overflow-auto">
+                {visibleAnn(anns).map((a) => (
+                  <li key={a.id} className="flex items-center gap-1">
+                    <button onClick={() => goToAnn(a)} className="min-w-0 flex-1 rounded-2xl p-2 text-left hover:bg-on-surface/5">
+                      <span className="block text-xs font-bold text-primary">{t("Cap. {n}", { n: a.chapter })}</span>
+                      <span className="block truncate text-sm text-on-surface-variant">{a.kind === "note" ? t("Nota del capitolo") + " \u00b7 " + a.note : a.quote + (a.note ? " \u00b7 " + a.note : "")}</span></button>
+                    <button onClick={() => removeAnn(a.id)} aria-label={t("Elimina annotazione")} className="icon-btn shrink-0"><Icon name="trash" /></button>
+                  </li>))}
+              </ul>}
+          </>)}
         </section>
       )}
 
@@ -367,8 +556,14 @@ export default function Lettore() {
           <button onClick={() => go(maxRead)} className="btn btn-text btn-sm shrink-0">{t("Vai al {n}", { n: maxRead })}</button>
         </div>
       )}
-      <article ref={articleRef} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
+      <article ref={articleRef} onMouseUp={() => setTimeout(selEnd, 50)} onTouchEnd={() => setTimeout(selEnd, 400)} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
         <h2 className="text-[1.9rem] font-bold leading-tight" style={{ fontFamily: FONTS[look.font].stack }}>{chapter.title}</h2>
+        {chapterNote && (
+          <blockquote onClick={openChapterNote} className="mt-3 cursor-pointer rounded-2xl bg-primary-container/60 p-3 text-sm italic">
+            <span className="mb-1 flex items-center gap-1.5 text-xs font-bold not-italic"><Icon name="bulb" className="h-4 w-4" />{t("Nota del capitolo")}</span>
+            {chapterNote.note}
+          </blockquote>
+        )}
         <div className={`mt-5 rc-text rc-para-${look.para} ${look.justify ? "rc-justify" : ""}`} style={{ fontFamily: FONTS[look.font].stack, fontSize: size, lineHeight: look.lh }}>
           {parags}
         </div>
