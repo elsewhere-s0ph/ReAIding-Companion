@@ -1,0 +1,29 @@
+name: probe-swc
+on:
+  push:
+    branches: [probe-swc]
+permissions:
+  contents: write
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: git show 6faede9:app/memoria/page.tsx > /tmp/gold.tsx
+      - run: node probe/make.cjs
+      - run: cp /tmp/gold.tsx probe/variants/z-gold-pre-c2.tsx
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - run: node probe/run.cjs
+      - name: Commit dei risultati
+        run: |
+          git config user.name "probe-bot"
+          git config user.email "probe-bot@users.noreply.github.com"
+          git add probe-results.json
+          git commit -m "probe: risultati parse varianti" || echo "niente da committare"
+          git push || echo "push fallito (risultati solo nei log)"
