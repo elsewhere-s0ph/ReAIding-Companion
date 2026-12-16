@@ -42,7 +42,7 @@ Route (app)                              Size     First Load JS
 ├ ○ /condizioni                          3.04 kB         122 kB
 ├ ○ /domande                             4.53 kB         132 kB
 ├ ○ /impostazioni                        8.73 kB         141 kB
-├ ○ /lettore                             13.5 kB         151 kB
+├ ○ /lettore                             13.6 kB         151 kB
 ├ ○ /libreria                            3.66 kB         122 kB
 ├ ○ /memoria                             10 kB           138 kB
 ├ ○ /privacy                             5.07 kB         124 kB
