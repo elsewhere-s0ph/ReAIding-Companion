@@ -522,7 +522,7 @@ export const EN: Record<string, string> = {
   "Di default il titolo non viene mai inviato all'AI: chat e memoria funzionano uguale, ma i modelli non possono riconoscere il libro dal titolo e usarne la conoscenza (per esempio gli spoiler). Attivala solo se preferisci condividerlo.": "By default the book title is never sent to the AI: chat and memory work the same, but the models cannot recognize the book from its title and use their knowledge of it (for example spoilers). Turn it on only if you prefer to share it.",
   "Per chiedere ai tuoi libri serve una chiave AI gratuita. Consigliamo Google Gemini: piano gratuito ampio, chiave in un tocco con l'account Google.": "To ask questions about your books you need a free AI key. We recommend Google Gemini: a generous free plan, and the key takes one tap with your Google account.",
   "Apri aistudio.google.com/apikey e crea una chiave gratuita.": "Open aistudio.google.com/apikey and create a free key.",
-  "Apri le Opzioni: trovi già Gemini pronto, incolla la chiave e premi «Salva e prova».": "Open Options: Gemini is already selected, paste the key and tap "Save and test".",
+  "Apri le Opzioni: trovi già Gemini pronto, incolla la chiave e premi «Salva e prova».": "Open Options: Gemini is already selected, paste the key and tap \"Save and test\".",
   "Crea la chiave Gemini": "Create the Gemini key",
   "Apri le Opzioni": "Open Options",
   "Non ora": "Not now",

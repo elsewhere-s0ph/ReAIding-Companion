@@ -156,7 +156,7 @@ function Storia({ card, focus, setFocus }: { card: Card; focus: string | null; s
             <>
               <p className="mt-3 font-semibold">{t("Legami")}</p>
               <ul className="mt-1 space-y-1 text-sm">
-                {rels.map((r, i) => <li key={i}><span className="text-xs text-on-surface-variant">{t("Cap. {n}", { n: r.n })}</span> {nrm(r.da) === focus ? r.verso : r.da} \u00b7 <span className="font-medium">{r.tipo}</span></li>}
+                {rels.map((r, i) => <li key={i}><span className="text-xs text-on-surface-variant">{t("Cap. {n}", { n: r.n })}</span> {nrm(r.da) === focus ? r.verso : r.da} \u00b7 <span className="font-medium">{r.tipo}</span></li>)}
               </ul>
             </>
           )}
