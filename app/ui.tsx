@@ -134,7 +134,7 @@ export function TopBar({ title, sub, back, backLabel = t("Indietro"), actions }:
     );
   }
   return (
-    <header className="sticky top-0 z-20 -mx-4 flex min-h-16 items-center gap-1 bg-surface/90 px-2 backdrop-blur-md md:-mx-8 md:px-6">
+    <header className="sticky top-0 z-20 -mx-4 flex min-h-16 flex-wrap items-center gap-1 bg-surface/90 px-2 backdrop-blur-md md:-mx-8 md:px-6">
       <Link href={back} aria-label={backLabel} className="icon-btn text-on-surface"><Icon name="back" /></Link>
       <div className="min-w-0 flex-1 px-1">
         <h1 className="truncate text-[22px] font-bold leading-7">{title}</h1>

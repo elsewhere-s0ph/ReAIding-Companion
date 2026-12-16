@@ -50,9 +50,9 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <nav aria-label={t("Navigazione principale")} className="fixed inset-x-0 bottom-0 z-30 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] md:hidden">
           <div className="float-bar mx-auto flex max-w-md items-stretch justify-around px-1">
             {NAV.map((n) => (
-              <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className="flex min-h-[72px] flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-on-surface-variant">
-                <span className={`nav-pill flex h-8 w-16 items-center justify-center rounded-full ${active(n.href) ? "bg-primary text-on-primary" : ""}`} data-on={active(n.href)}><Icon name={n.icon} /></span>
-                <span className={active(n.href) ? "font-bold text-on-surface" : ""}>{t(n.label)}</span>
+              <Link key={n.href} href={n.href} aria-current={active(n.href) ? "page" : undefined} className="flex min-h-[72px] min-w-0 flex-1 flex-col items-center justify-center gap-1 text-xs font-semibold text-on-surface-variant">
+                <span className={`nav-pill flex h-8 w-12 items-center justify-center rounded-full ${active(n.href) ? "bg-primary text-on-primary" : ""}`} data-on={active(n.href)}><Icon name={n.icon} /></span>
+                <span className={"w-full truncate text-center text-[11px] " + (active(n.href) ? "font-bold text-on-surface" : "")}>{t(n.label)}</span>
               </Link>
             ))}
           </div>
