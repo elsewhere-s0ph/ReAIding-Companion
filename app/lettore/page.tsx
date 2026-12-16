@@ -100,11 +100,13 @@ export default function Lettore() {
   const botRef = useRef<HTMLDivElement>(null);     // barra in basso: misura lo spazio utile della pagina
   const landEndRef = useRef(false);                // tornando al capitolo precedente, atterra all'ultima pagina
   const landFracRef = useRef<number | null>(null); // frazione di capitolo da ritrovare quando si passa a pagine
-  const fracRef = useRef(1);                       // frazione raggiunta: non perde il punto quando cambia il layout
+  const fracRef = useRef(0);                       // frazione raggiunta: non perde il punto quando cambia il layout (0 = in cima al capitolo all'apertura, come nello scorrimento)
   const pgRef = useRef(0); pgRef.current = pg;      // valori freschi anche dentro rAF e setTimeout
   const tpRef = useRef(1); tpRef.current = tp;
   const downRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const gapRef = useRef(40); // gap reale tra le colonne: 40 come il column-gap di globals.css, poi riletto dal CSS a ogni misura (rem e px non coincidono sui telefoni col font di sistema scalato)
+  const colWRef = useRef(0); // larghezza REALE (frazionaria) della colonna: clientWidth arrotonda all'intero e lo sfasamento si accumula pagina dopo pagina
+  const posNRef = useRef(-1); // capitolo dell'ultimo savePos: cambiando capitolo la frazione del vecchio non deve finire nello Shield del nuovo
   const autoMem = useAutoMemStatus();
   const rateWait = useRateWait();
 
@@ -160,7 +162,11 @@ export default function Lettore() {
       const y = paged ? Math.min(1, (pg + 1) / Math.max(1, tp)) : Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
       savePos(wid, cn, Math.floor(y * ch.text.length));
     };
-    if (paged) save();
+    // al cambio capitolo (o al primo avvio) niente salvataggio immediato: la frazione
+    // del capitolo appena lasciato finirebbe nello Shield di quello nuovo. Il primo
+    // giro di pagina dopo l'atterraggio salva il valore giusto.
+    const freshCh = posNRef.current !== cn; posNRef.current = cn;
+    if (paged && !freshCh) save();
     else {
       const onScroll = () => { if (timer) clearTimeout(timer); timer = setTimeout(save, 700); };
       window.addEventListener("scroll", onScroll, { passive: true });
@@ -231,16 +237,25 @@ export default function Lettore() {
     const el = articleRef.current?.firstElementChild;
     return el instanceof HTMLElement ? el : null;
   }
+  // passo di pagina: larghezza colonna REALE (frazionaria) + gap. clientWidth arrotonda
+  // all'intero: con schermi che danno larghezze non intere (dpr non interi, larghezze in
+  // percentuale) lo sfasamento cresce col numero di pagina e un salto atterra "una riga
+  // più in là", peggio ancora dopo interlinea e font grandi (più pagine = più errore)
+  function pgStep(): number {
+    const inner = pagedInner();
+    const w = colWRef.current || (inner ? inner.clientWidth : 0);
+    return w + gapRef.current;
+  }
   function pageTotal(): number {
     const art = articleRef.current, inner = pagedInner();
     if (!art || !inner) return 1;
-    const step = inner.clientWidth + gapRef.current;
+    const step = pgStep();
     return Math.max(1, Math.round((inner.scrollWidth + gapRef.current) / step));
   }
   function pageOfEl(el: Element): number {
     const art = articleRef.current, inner = pagedInner();
     if (!art || !inner) return 0;
-    const step = inner.clientWidth + gapRef.current;
+    const step = pgStep();
     // offsetLeft non sente il transform (a differenza di getBoundingClientRect): dà la pagina
     // giusta anche a layout appena rifatto, prima che lo spostamento venga applicato.
     // floor, non round: un elemento in fondo alla colonna giusta non deve saltare alla successiva
@@ -297,19 +312,42 @@ export default function Lettore() {
     const measure = () => {
       if (!alive) return;
       const bot = immerse ? window.innerHeight : (botRef.current ? botRef.current.getBoundingClientRect().top : window.innerHeight);
-      const top = art.getBoundingClientRect().top;
+      // top nel documento, non nella finestra: se la pagina può scorrere un po', la
+      // misura non deve oscillare con la posizione dello scroll
+      const top = art.getBoundingClientRect().top + window.scrollY;
       art.style.height = Math.max(200, Math.floor(bot - top - 10)) + "px";
       // il gap lo chiedo al CSS: il valore in rem dell'app non è mai abbastanza affidabile
       const g = parseFloat(getComputedStyle(inner).columnGap);
       if (g > 0) gapRef.current = g;
-      inner.style.columnWidth = inner.clientWidth + "px";
-      inner.style.transform = "translateX(" + -(pgRef.current * (inner.clientWidth + gapRef.current)) + "px)";
-      const total = pageTotal();
-      const prev = tpRef.current;
+      // larghezza colonna REALE, con la virgola: getBoundingClientRect non arrotonda e non
+      // sente il translate (lo sposta, non lo scala). Il passo esatto tiene la pagina
+      // allineata alla colonna vera anche dopo decine di pagine e cambi di aspetto.
+      const w = Math.round(inner.getBoundingClientRect().width * 100) / 100;
+      if (w > 0) colWRef.current = w;
+      inner.style.columnWidth = colWRef.current + "px";
+      const step = colWRef.current + gapRef.current;
+      const total = Math.max(1, Math.round((inner.scrollWidth + gapRef.current) / step));
       setTp(total);
-      if (landFracRef.current !== null) { const f = landFracRef.current; landFracRef.current = null; setPg(Math.max(0, Math.min(total - 1, Math.round(f * total) - 1))); }
-      else if (total !== prev) setPg((p) => Math.max(0, Math.min(total - 1, Math.round(fracRef.current * total) - 1)));
-      fracRef.current = Math.min(1, (pgRef.current + 1) / Math.max(1, total));
+      // UN solo posizionamento per misura, deciso qui e IDEMPOTENTE: il target aggiorna
+      // subito pgRef e fracRef (niente frazione ricalcolata con la pagina vecchia ancora
+      // in coda), così la misura può rifare il giro (resize, fonts.ready) senza spostare
+      // il punto di lettura. Prima, a ogni cambio di interlinea/font la frazione veniva
+      // riscritta con la pagina di prima e la lettura scivolava indietro a ogni tick.
+      if (landFracRef.current !== null) {
+        const f = landFracRef.current; landFracRef.current = null;
+        const target = Math.max(0, Math.min(total - 1, Math.round(f * total) - 1));
+        setPg(target); pgRef.current = target;
+        fracRef.current = Math.min(1, (target + 1) / Math.max(1, total));
+      } else if (total !== tpRef.current) {
+        // il layout è cambiato (font, interlinea, tema, nota del capitolo, mark): resta al
+        // punto di lettura per frazione, con il valore già assestato del tick precedente
+        const target = Math.max(0, Math.min(total - 1, Math.round(fracRef.current * total) - 1));
+        setPg(target); pgRef.current = target;
+        fracRef.current = Math.min(1, (target + 1) / Math.max(1, total));
+      } else {
+        fracRef.current = Math.min(1, (pgRef.current + 1) / Math.max(1, total));
+      }
+      inner.style.transform = "translateX(" + -(pgRef.current * step) + "px)";
     };
     measure();
     const onResize = () => measure();
