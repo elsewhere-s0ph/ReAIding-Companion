@@ -5,6 +5,7 @@ import { askAI, sampleSpread } from "./ask";
 import type { Msg } from "./chat";
 import { loadMem, notesFor, summariesFor } from "./memory";
 import { loadAnn, annForAI, annAIOn } from "./annotations";
+import { loadPos, posShieldOn } from "./position";
 import { activeProfile } from "./aiconfig";
 import { t } from "@/lib/i18n";
 
@@ -19,9 +20,12 @@ export async function answer(
 ): Promise<string> {
   const items = history.map((m) => ({ role: m.role, content: m.text, chapter: m.chapter }));
   let hits: { chapter: number; text: string }[];
+  // Shield per posizione (opzione, default attiva): il capitolo corrente e' visibile solo fino a dove sei arrivato
+  let maxChars: number | undefined;
+  try { if (posShieldOn()) { const pos = await loadPos(work.id); if (pos[current] !== undefined) maxChars = pos[current]; } } catch { maxChars = undefined; }
   let query = question;
   if (spread) {
-    hits = sampleSpread(chunks, current);
+    hits = sampleSpread(chunks, current, 12, maxChars);
   } else {
     // Domande brevi tipo "e lui che ruolo ha?": aggiungo alla ricerca la domanda precedente per capire il soggetto
     const prev = [...history].reverse().find((m) => m.role === "user");
@@ -30,9 +34,9 @@ export async function answer(
     const idx = await getIndex(work.id);
     let r = null as ReturnType<typeof search> | null;
     if (idx && idx.ids.length > 0) {
-      try { r = searchHybrid(chunks, query, current, await embedQuery(query), idx, 8); } catch { r = null; }
+      try { r = searchHybrid(chunks, query, current, await embedQuery(query), idx, 8, maxChars); } catch { r = null; }
     }
-    hits = (r || search(chunks, query, current, 8)).hits;
+    hits = (r || search(chunks, query, current, 8, maxChars)).hits;
   }
   // Appunti della memoria narrativa (se l'hai costruita): solo capitoli <= corrente
   let notes: { chapter: number; text: string }[] = [];
@@ -45,7 +49,7 @@ export async function answer(
   // Domanda globale + riassunti disponibili (solo con AI esterna): riassunti + pochi passaggi distribuiti, invece dei soli passaggi trovati
   if ((spread || isGlobalQuestion(question)) && activeProfile().provider !== "local") {
     try { sums = await summariesFor(mem, work.id, current); } catch { sums = []; }
-    if (sums.length > 0) hits = sampleSpread(chunks, current, 4);
+    if (sums.length > 0) hits = sampleSpread(chunks, current, 4, maxChars);
   }
   if (hits.length === 0 && notes.length === 0 && sums.length === 0 && reader.length === 0) return t("Fino al punto in cui sei arrivato non ho trovato nulla su questo: potrebbe non essere ancora stato spiegato.");
   return askAI(work.title, current, question, hits, spread ? [] : items, notes, sums, reader);

@@ -10,6 +10,7 @@ import { loadAnn, saveAnn, visibleAnn, newHl, newNote, markDeleted as markAnnDel
 import { useRateWait } from "@/lib/ratewait";
 import { autoMemOn, autoUpdateMemory, useAutoMemStatus } from "@/lib/automem";
 import { addReadTime, loadStats } from "@/lib/stats";
+import { savePos } from "@/lib/position";
 import { getSearches, pushSearch } from "@/lib/searchhist";
 import { annotationsMarkdown, bookmarksMarkdown, fileName } from "@/lib/exportnotes";
 import { saveFile } from "@/lib/savefile";
@@ -131,6 +132,24 @@ export default function Lettore() {
     window.addEventListener("pagehide", flush);
     return () => { clearInterval(iv); document.removeEventListener("visibilitychange", onHide); window.removeEventListener("pagehide", flush); flush(); };
   }, [state, work?.id]);
+
+  // Shield per posizione: ricorda fin dove sei arrivato nel capitolo (mai all'indietro), per il contesto della chat
+  useEffect(() => {
+    if (state !== "ok" || !work) return;
+    const wid = work.id, cn = n, ch = work.chapters.find((c) => c.n === n);
+    if (!ch) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const save = () => {
+      const el = articleRef.current;
+      if (!el) return;
+      const y = Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
+      savePos(wid, cn, Math.floor(y * ch.text.length));
+    };
+    const onScroll = () => { if (timer) clearTimeout(timer); timer = setTimeout(save, 700); };
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("pagehide", save);
+    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("pagehide", save); if (timer) clearTimeout(timer); };
+  }, [state, work?.id, n]);
 
   // Schermo sempre attivo durante la lettura (Wake Lock): si riattiva da solo quando
   // l'app torna in primo piano, e finisce appena esci dal libro

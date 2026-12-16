@@ -6,8 +6,8 @@ import { applyShield, type Chunk } from "./rag";
 export type { Passage, HistoryItem };
 
 // Per "Riassumi fin qui": prende frammenti distribuiti su tutti i capitoli letti (mai oltre il corrente)
-export function sampleSpread(chunks: Chunk[], current: number, max = 12): Chunk[] {
-  const vis = applyShield(chunks, current);
+export function sampleSpread(chunks: Chunk[], current: number, max = 12, maxChars?: number): Chunk[] {
+  const vis = applyShield(chunks, current, maxChars);
   if (vis.length <= max) return vis;
   const step = vis.length / max;
   return Array.from({ length: max }, (_, i) => vis[Math.floor(i * step)]);

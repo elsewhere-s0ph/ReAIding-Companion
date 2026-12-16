@@ -514,4 +514,7 @@ export const EN: Record<string, string> = {
   "Altro": "Other",
   "Legami": "Bonds",
   "Grafo dei personaggi": "Character graph",
+  "Shield per posizione": "Reading position shield",
+  "Limita l'AI alla tua posizione di lettura": "Limit the AI to your reading position",
+  "Il capitolo più recente entra nel contesto della chat solo fino al punto in cui sei arrivato, come il resto dello Spoiler Shield. La posizione si ricorda da sola mentre leggi e non torna mai indietro.": "The latest chapter enters the chat context only up to the point you have reached, like the rest of the Spoiler Shield. Your position is remembered as you read and never goes back.",
 };

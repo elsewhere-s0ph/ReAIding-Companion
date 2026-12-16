@@ -1,6 +1,6 @@
 import type { Work } from "./library";
 
-export type Chunk = { id: string; chapter: number; text: string };
+export type Chunk = { id: string; chapter: number; text: string; pos: number }; // pos = offset iniziale nel capitolo (per lo Shield per posizione)
 export type Hit = Chunk & { score: number };
 
 const STOP = new Set(("il lo la i gli le un uno una di a da in con su per tra fra e ed o ma che chi cui non si ne ci mi ti vi era sono ha ho hanno " +
@@ -19,32 +19,39 @@ export function tokenize(s: string): string[] {
 export function chunkWork(w: Work, target = 140): Chunk[] {
   const out: Chunk[] = [];
   for (const ch of w.chapters) {
-    let buf: string[] = [], words = 0, k = 0;
-    const flush = () => { if (buf.length) { out.push({ id: `${ch.n}-${k++}`, chapter: ch.n, text: buf.join("\n") }); buf = []; words = 0; } };
-    for (const p of ch.text.split(/\n+/).map((x) => x.trim()).filter(Boolean)) {
+    // offset iniziale di ogni paragrafo nel capitolo: serve allo Shield per posizione
+    const paras = ch.text.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+    const offs: number[] = [];
+    let at = 0;
+    for (const p of paras) { at = ch.text.indexOf(p, at); offs.push(at); at += p.length; }
+    let buf: string[] = [], bufPos = 0, words = 0, k = 0;
+    const flush = () => { if (buf.length) { out.push({ id: ch.n + "-" + (k++), chapter: ch.n, text: buf.join("\n"), pos: bufPos }); buf = []; words = 0; } };
+    paras.forEach((p, i) => {
       const wc = p.split(/\s+/).length;
       if (wc > target * 2) {
         flush();
         let cur: string[] = [], cw = 0;
         for (const s of p.match(/[^.!?…]+[.!?…]*\s*/g) || [p]) {
           const n = s.split(/\s+/).length;
-          if (cw + n > target && cur.length) { buf = [cur.join(" ").trim()]; flush(); cur = []; cw = 0; }
+          if (cw + n > target && cur.length) { buf = [cur.join(" ").trim()]; bufPos = offs[i]; flush(); cur = []; cw = 0; }
           cur.push(s); cw += n;
         }
-        if (cur.length) { buf = [cur.join(" ").trim()]; flush(); }
+        if (cur.length) { buf = [cur.join(" ").trim()]; bufPos = offs[i]; flush(); }
       } else {
         if (words + wc > target) flush();
+        if (!buf.length) bufPos = offs[i];
         buf.push(p); words += wc;
       }
-    }
+    });
     flush();
   }
   return out;
 }
 
 // SPOILER SHIELD: unico punto in cui si decide cosa l'AI può vedere.
-export function applyShield(chunks: Chunk[], currentChapter: number): Chunk[] {
-  return chunks.filter((c) => c.chapter <= currentChapter);
+// maxChars: con lo Shield per posizione, del capitolo corrente si vedono solo i frammenti iniziati prima di quel punto
+export function applyShield(chunks: Chunk[], currentChapter: number, maxChars?: number): Chunk[] {
+  return chunks.filter((c) => c.chapter < currentChapter || (c.chapter === currentChapter && (maxChars === undefined || c.pos < maxChars)));
 }
 
 export type EmbIndex = { ids: string[]; dim: number; data: Float32Array };
@@ -73,8 +80,8 @@ function bm25(visible: Chunk[], query: string): Map<string, number> {
 }
 
 // Ricerca per parole (BM25)
-export function search(chunks: Chunk[], query: string, currentChapter: number, k = 5) {
-  const visible = applyShield(chunks, currentChapter);
+export function search(chunks: Chunk[], query: string, currentChapter: number, k = 5, maxChars?: number) {
+  const visible = applyShield(chunks, currentChapter, maxChars);
   const sc = bm25(visible, query);
   const hits: Hit[] = visible.filter((c) => sc.has(c.id)).map((c) => ({ ...c, score: sc.get(c.id)! }))
     .sort((a, b) => b.score - a.score).slice(0, k);
@@ -83,8 +90,8 @@ export function search(chunks: Chunk[], query: string, currentChapter: number, k
 
 // Ricerca avanzata: unisce parole (BM25) e significato (embeddings). Il filtro dello Shield viene PRIMA di tutto.
 // Funziona anche con un indice parziale: i frammenti non ancora analizzati restano trovabili per parole.
-export function searchHybrid(chunks: Chunk[], query: string, currentChapter: number, qvec: Float32Array, index: EmbIndex, k = 5) {
-  const visible = applyShield(chunks, currentChapter);
+export function searchHybrid(chunks: Chunk[], query: string, currentChapter: number, qvec: Float32Array, index: EmbIndex, k = 5, maxChars?: number) {
+  const visible = applyShield(chunks, currentChapter, maxChars);
   const row = new Map(index.ids.map((id, i) => [id, i]));
   const lex = bm25(visible, query);
   const sem = visible.filter((c) => row.has(c.id)).map((c) => {
