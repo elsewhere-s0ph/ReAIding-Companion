@@ -10,7 +10,7 @@ import { t } from "@/lib/i18n";
 // si usano solo i capitoli <= capitolo corrente (anche se in passato ne hai letti di più).
 export type Entry = { nome: string; descrizione: string };
 export type ChapterMem = {
-  n: number; personaggi: Entry[]; luoghi: Entry[]; oggetti: Entry[]; eventi: string[]; misteri: string[]; riassunto?: string;
+  n: number; personaggi: Entry[]; luoghi: Entry[]; oggetti: Entry[]; eventi: string[]; misteri: string[]; relazioni?: { da: string; verso: string; tipo: string }[]; riassunto?: string;
 };
 export type MemStore = Record<number, ChapterMem>;
 
@@ -24,7 +24,7 @@ export function mergeMem(a: MemStore, b: MemStore): MemStore {
   return out;
 }
 export const memSig = (m: MemStore) => Object.values(m || {}).map((c) => c.n + (c.riassunto ? "s" : "")).sort().join();
-export const needsWork = (mem: MemStore, n: number) => !mem[n] || !mem[n].riassunto;
+export const needsWork = (mem: MemStore, n: number) => !mem[n] || !mem[n].riassunto || !mem[n].relazioni; // anche i capitoli pre-relazioni vanno ri-analizzati
 export async function loadMem(id: string): Promise<MemStore> { return ((await get(key(id))) as MemStore) || {}; }
 export async function saveMem(id: string, m: MemStore) { await set(key(id), m); }
 export async function clearMem(id: string) { await del(key(id)); await del(gkey(id)); }
@@ -78,6 +78,17 @@ function mergeEntries(list: Entry[]): Entry[] {
 }
 const uniq = (a: string[]) => [...new Map(a.map((x) => [norm(x), x] as const)).values()];
 
+// Relazioni del capitolo: uniche per nomi normalizzati e tipo
+function mergeRel(list: { da: string; verso: string; tipo: string }[]) {
+  const map = new Map<string, { da: string; verso: string; tipo: string }>();
+  for (const r of list) {
+    if (!norm(r.da) || !norm(r.verso) || !r.tipo) continue;
+    const k = norm(r.da) + "|" + norm(r.verso) + "|" + norm(r.tipo);
+    if (!map.has(k)) map.set(k, r);
+  }
+  return [...map.values()].slice(0, 8);
+}
+
 export async function analyzeChapter(work: Work, n: number, current: number): Promise<ChapterMem> {
   if (n > current) throw new Error(t("Capitolo oltre quello corrente.")); // barriera Shield lato app
   const ch = work.chapters.find((c) => c.n === n);
@@ -98,6 +109,7 @@ export async function analyzeChapter(work: Work, n: number, current: number): Pr
     oggetti: mergeEntries(parts.flatMap((p) => p.oggetti)),
     eventi: uniq(parts.flatMap((p) => p.eventi)).slice(0, 6),
     misteri: uniq(parts.flatMap((p) => p.misteri)).slice(0, 4),
+    relazioni: mergeRel(parts.flatMap((p) => p.relazioni || [])),
     riassunto: parts.map((p) => p.riassunto || "").filter(Boolean).join(" ").slice(0, 900),
   };
 }
@@ -127,6 +139,7 @@ export type Item = { nome: string; first: number; note: { n: number; testo: stri
 export type Card = {
   personaggi: Item[]; luoghi: Item[]; oggetti: Item[];
   eventi: { n: number; testo: string }[]; misteri: { n: number; testo: string }[]; riassunti: { n: number; testo: string }[];
+  relazioni: { da: string; verso: string; tipo: string; n: number }[];
   analizzati: number;
 };
 
@@ -144,6 +157,20 @@ function collect(mem: MemStore, current: number, pick: (c: ChapterMem) => Entry[
   return [...map.values()].sort((a, b) => b.note.length - a.note.length || a.first - b.first);
 }
 
+// Relazioni visibili (Spoiler Shield gia applicato da chi chiama): ogni legame con il primo capitolo in cui appare
+function relationsOf(vis: ChapterMem[]): { da: string; verso: string; tipo: string; n: number }[] {
+  const seen = new Set<string>();
+  const out: { da: string; verso: string; tipo: string; n: number }[] = [];
+  for (const c of vis) for (const r of c.relazioni || []) {
+    if (!norm(r.da) || !norm(r.verso)) continue;
+    const k = norm(r.da) + "|" + norm(r.verso) + "|" + norm(r.tipo);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push({ ...r, n: c.n });
+  }
+  return out;
+}
+
 // Costruisce la scheda mostrabile: SOLO capitoli <= current
 export function buildCard(mem: MemStore, current: number): Card {
   const vis = Object.values(mem).filter((c) => c.n <= current).sort((a, b) => a.n - b.n);
@@ -154,6 +181,7 @@ export function buildCard(mem: MemStore, current: number): Card {
     eventi: vis.flatMap((c) => c.eventi.map((testo) => ({ n: c.n, testo }))),
     misteri: vis.flatMap((c) => c.misteri.map((testo) => ({ n: c.n, testo }))),
     riassunti: vis.filter((c) => c.riassunto).map((c) => ({ n: c.n, testo: c.riassunto as string })),
+    relazioni: relationsOf(vis),
     analizzati: vis.length,
   };
 }

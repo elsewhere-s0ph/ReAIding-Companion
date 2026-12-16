@@ -52,17 +52,19 @@ export function buildAsk(title: string, current: number, question: string, passa
 // --- Memoria narrativa ---
 export const EXTRACT_SYSTEM = (title: string) =>
   `Sei un assistente che prepara la scheda di un libro. Leggi il brano di "${title}" e rispondi SOLO con un oggetto JSON valido, senza testo prima o dopo, con questa forma (le chiavi JSON restano ESATTAMENTE in italiano; i testi dentro scrivili nella stessa lingua del brano):
-{"personaggi":[{"nome":"","descrizione":""}],"luoghi":[{"nome":"","descrizione":""}],"oggetti":[{"nome":"","descrizione":""}],"eventi":[""],"misteri":[""],"riassunto":""}
+{"personaggi":[{"nome":"","descrizione":""}],"luoghi":[{"nome":"","descrizione":""}],"oggetti":[{"nome":"","descrizione":""}],"eventi":[""],"misteri":[""],"relazioni":[{"da":"","verso":"","tipo":""}],"riassunto":""}
 REGOLE:
 1. Usa SOLO ciò che è scritto nel brano. Nessuna conoscenza esterna sul libro.
 2. "descrizione": una frase breve su cosa il brano dice di quel personaggio/luogo/oggetto.
 3. "eventi": i fatti principali accaduti nel brano (max 5, una frase ciascuno).
 4. "misteri": domande rimaste aperte o segreti emersi nel brano (max 3). Se non ce ne sono, lascia la lista vuota.
 5. Max 8 personaggi, 5 luoghi, 5 oggetti. Includi solo ciò che conta davvero. Liste vuote se non c'è nulla.
-6. "riassunto": 2-4 frasi (max 90 parole) che raccontano in ordine cosa accade in questo brano, solo fatti scritti nel brano, senza interpretazioni.`;
+6. "riassunto": 2-4 frasi (max 90 parole) che raccontano in ordine cosa accade in questo brano, solo fatti scritti nel brano, senza interpretazioni.
+7. "relazioni": i legami tra i personaggi del brano (max 6): "da" e "verso" sono i nomi dei personaggi, "tipo" il legame in una o due parole ("fratello di", "innamorato di", "nemico di", "alleato di", "consigliere di"...). Lista vuota se non ce ne sono.`;
 
 type Entry = { nome: string; descrizione: string };
-export type Extracted = { personaggi: Entry[]; luoghi: Entry[]; oggetti: Entry[]; eventi: string[]; misteri: string[]; riassunto: string };
+type Rel = { da: string; verso: string; tipo: string };
+export type Extracted = { personaggi: Entry[]; luoghi: Entry[]; oggetti: Entry[]; eventi: string[]; misteri: string[]; relazioni: Rel[]; riassunto: string };
 
 function cleanEntries(arr: any, max: number): Entry[] {
   return (Array.isArray(arr) ? arr : []).slice(0, max).map((x) => {
@@ -71,11 +73,18 @@ function cleanEntries(arr: any, max: number): Entry[] {
     return nome ? { nome, descrizione: String(x.descrizione || "").trim().slice(0, 240) } : null;
   }).filter(Boolean) as Entry[];
 }
+function cleanRel(arr: any, max: number): Rel[] {
+  return (Array.isArray(arr) ? arr : []).slice(0, max).map((x) => {
+    if (!x || typeof x !== "object") return null;
+    const da = String(x.da || "").trim().slice(0, 80), verso = String(x.verso || "").trim().slice(0, 80), tipo = String(x.tipo || "").trim().slice(0, 40);
+    return da && verso && tipo ? { da, verso, tipo } : null;
+  }).filter(Boolean) as Rel[];
+}
 function cleanStrings(arr: any, max: number): string[] {
   return (Array.isArray(arr) ? arr : []).slice(0, max).map((x) => String(x || "").trim().slice(0, 300)).filter(Boolean);
 }
 export function cleanExtracted(d: any): Extracted {
-  return { personaggi: cleanEntries(d.personaggi, 8), luoghi: cleanEntries(d.luoghi, 5), oggetti: cleanEntries(d.oggetti, 5), eventi: cleanStrings(d.eventi, 5), misteri: cleanStrings(d.misteri, 3), riassunto: String(d.riassunto || "").trim().slice(0, 700) };
+  return { personaggi: cleanEntries(d.personaggi, 8), luoghi: cleanEntries(d.luoghi, 5), oggetti: cleanEntries(d.oggetti, 5), eventi: cleanStrings(d.eventi, 5), misteri: cleanStrings(d.misteri, 3), relazioni: cleanRel(d.relazioni, 6), riassunto: String(d.riassunto || "").trim().slice(0, 700) };
 }
 
 // Legge la risposta dell'AI: testo con ```json, oppure un JSON tagliato a metà (lo ripara)
