@@ -527,4 +527,9 @@ export const EN: Record<string, string> = {
   "Crea la chiave Gemini": "Create the Gemini key",
   "Apri le Opzioni": "Open Options",
   "Non ora": "Not now",
+  "Modalità di lettura": "Reading mode",
+  "Scorri": "Scroll",
+  "Pagine": "Pages",
+  "p. {x} di {y}": "p. {x} of {y}",
+  "Con Pagine giri la pagina con un tap ai bordi o con uno swipe.": "With Pages you turn the page by tapping the edges or swiping.",
 };
