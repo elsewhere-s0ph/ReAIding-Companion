@@ -8,7 +8,7 @@ import { Empty, Icon, TopBar } from "../ui";
 import { loadBm, markDeleted, newBm, saveBm, visibleBm, type Bookmark } from "@/lib/bookmarks";
 import { useRateWait } from "@/lib/ratewait";
 import { autoMemOn, autoUpdateMemory, useAutoMemStatus } from "@/lib/automem";
-import { addReadTime } from "@/lib/stats";
+import { addReadTime, loadStats } from "@/lib/stats";
 import { getSearches, pushSearch } from "@/lib/searchhist";
 import { bookmarksMarkdown, fileName } from "@/lib/exportnotes";
 import { saveFile } from "@/lib/savefile";
@@ -80,6 +80,8 @@ export default function Lettore() {
   const [hl, setHl] = useState("");
   const [bms, setBms] = useState<Bookmark[]>([]);
   const [note, setNote] = useState("");
+  const [immerse, setImmerse] = useState(false);
+  const [awake, setAwake] = useState(false);
   const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean }>({ tick: 0 });
   const articleRef = useRef<HTMLElement>(null);
   const autoMem = useAutoMemStatus();
@@ -103,6 +105,7 @@ export default function Lettore() {
       }
     });
     try { const s = Number(localStorage.getItem("rc_font")); if (s >= 14 && s <= 30) setSize(s); } catch { /* ignora */ }
+    try { setAwake(localStorage.getItem("rc_awake") === "1"); } catch { /* ignora */ }
   }, []);
 
   // Statistiche di lettura: il tempo scorre solo a schermo visibile, 5 secondi alla volta,
@@ -118,6 +121,33 @@ export default function Lettore() {
     window.addEventListener("pagehide", flush);
     return () => { clearInterval(iv); document.removeEventListener("visibilitychange", onHide); window.removeEventListener("pagehide", flush); flush(); };
   }, [state, work?.id]);
+
+  // Schermo sempre attivo durante la lettura (Wake Lock): si riattiva da solo quando
+  // l'app torna in primo piano, e finisce appena esci dal libro
+  useEffect(() => {
+    if (!awake || state !== "ok") return;
+    let sentinel: any = null;
+    const release = () => { try { sentinel?.release?.(); } catch { /* ignora */ } sentinel = null; };
+    const acquire = async () => {
+      if (document.visibilityState !== "visible") return;
+      try { sentinel = await (navigator as any).wakeLock?.request("screen"); } catch { /* non supportato o negato */ }
+    };
+    const onVis = () => { if (document.visibilityState === "visible") acquire(); else release(); };
+    acquire();
+    document.addEventListener("visibilitychange", onVis);
+    return () => { release(); document.removeEventListener("visibilitychange", onVis); };
+  }, [awake, state]);
+
+  // Tempo di lettura di questo libro, per stimare quanto manca (si rilegge a ogni capitolo)
+  const [bookSecs, setBookSecs] = useState(0);
+  const wid = work?.id ?? "";
+  useEffect(() => {
+    if (!wid) return;
+    loadStats().then((s) => { let tot = 0; const b = s[wid] || {}; for (const v of Object.values(b)) tot += v; setBookSecs(tot); });
+  }, [wid, n]);
+
+  // uscendo dal libro si esce anche dal fullscreen della modalità immersione
+  useEffect(() => () => { try { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); } catch { /* ignora */ } }, []);
   function saveLook(l: Look) {
     // con "solo per questo libro" attivo l'aspetto si salva sul libro, non sul default
     try { localStorage.setItem(own && work ? lookKey(work.id) : "rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
@@ -146,6 +176,15 @@ export default function Lettore() {
     try { localStorage.setItem("rc_reader", JSON.stringify(DEF_LOOK)); } catch { /* ignora */ }
     try { localStorage.removeItem("rc_font"); } catch { /* ignora */ }
     setSize(18);
+  }
+  // Modalità a tutto schermo: nasconde le barre e chiede il fullscreen al browser (se lo dà)
+  async function toggleImmerse() {
+    const on = !immerse;
+    setImmerse(on);
+    try {
+      if (on) await document.documentElement.requestFullscreen();
+      else if (document.fullscreenElement) await document.exitFullscreen();
+    } catch { /* rifiutato o non supportato: l'immersione visiva vale comunque */ }
   }
 
   // Dopo un cambio di capitolo: vai al punto richiesto (segnalibro, risultato di ricerca) oppure in cima
@@ -224,16 +263,32 @@ export default function Lettore() {
   );
 
   const total = work.chapters.length;
+  // Avanzamento vero del libro: percentuale sui caratteri e stima del tempo che resta,
+  // calibrata sulla velocità di lettura misurata dalle statistiche
+  let charsRead = 0, charsTotal = 0;
+  for (const c of work.chapters) { charsTotal += (c.text || "").length; if (c.n <= maxRead) charsRead += (c.text || "").length; }
+  const pct = Math.min(100, Math.round((charsRead / Math.max(1, charsTotal)) * 100));
+  const rem = bookSecs >= 60 && charsRead > 0 ? Math.round(((charsTotal - charsRead) * bookSecs) / charsRead) : 0;
+  const fmtDur = (s: number) => { const h = Math.floor(s / 3600); const m = Math.round((s % 3600) / 60); return h <= 0 ? m + " min" : m > 0 ? h + " h " + m + " min" : h + " h"; };
+  const prog = pct + "%" + (rem > 0 ? " · " + t("ancora ≈ {dur}", { dur: fmtDur(rem) }) : "");
   return (
     <main className={open ? "pb-[28rem]" : "pb-40"}>
-      <TopBar title={work.title} sub={t("Capitolo {n} di {total}", { n, total })} back="/libreria" backLabel={t("Libreria")}
+      {immerse ? (
+        <div className="fixed right-3 top-3 z-50 flex gap-1 rounded-full bg-surface-container/90 px-1 py-1 shadow-md backdrop-blur">
+          <button onClick={() => toggle("aa")} aria-label={t("Aspetto del testo")} className="icon-btn text-base font-semibold">Aa</button>
+          <button onClick={toggleImmerse} aria-label={t("Esci dalla modalità a tutto schermo")} className="icon-btn"><Icon name="close" /></button>
+        </div>
+      ) : (
+      <TopBar title={work.title} sub={t("Capitolo {n} di {total}", { n, total }) + " · " + prog} back="/libreria" backLabel={t("Libreria")}
         actions={<>
+          <button onClick={toggleImmerse} aria-label={t("Modalità a tutto schermo")} aria-pressed={immerse} className="icon-btn"><Icon name="eye" /></button>
           <button onClick={() => toggle("find")} aria-label={t("Cerca nel libro")} aria-expanded={panel === "find"} className="icon-btn"><Icon name="search" /></button>
           <button onClick={() => toggle("bm")} aria-label={t("Segnalibri")} aria-expanded={panel === "bm"} className="icon-btn"><Icon name="bookmark" /></button>
           <button onClick={() => toggle("aa")} aria-label={t("Aspetto del testo")} aria-expanded={panel === "aa"} className="icon-btn text-base font-semibold">Aa</button>
           <Link href={`/memoria?id=${work.id}`} aria-label={t("Memoria narrativa")} className="icon-btn"><Icon name="bulb" /></Link>
         </>} />
-      <div className="progress -mx-4 rounded-none md:-mx-8" role="progressbar" aria-label={t("Avanzamento nel libro")} aria-valuenow={n} aria-valuemin={1} aria-valuemax={total}><span style={{ width: `${(n / total) * 100}%` }} /></div>
+      )}
+      {!immerse && <div className="progress -mx-4 rounded-none md:-mx-8" role="progressbar" aria-label={t("Avanzamento nel libro")} aria-valuenow={n} aria-valuemin={1} aria-valuemax={total}><span style={{ width: `${(n / total) * 100}%` }} /></div>}
 
       {panel && (
         <section className="card mx-auto mt-4 max-w-[68ch] space-y-3" aria-label={panel === "aa" ? t("Aspetto del testo") : panel === "find" ? t("Cerca nel libro") : t("Segnalibri")}>
@@ -243,6 +298,10 @@ export default function Lettore() {
               <input type="checkbox" checked={own} onChange={(e) => toggleOwn(e.target.checked)} className="h-5 w-5 shrink-0 accent-[rgb(var(--c-primary))]" />
             </label>
             {own && <p className="text-xs text-on-surface-variant">{t("Questo libro ricorda il suo aspetto; gli altri libri usano quello generale.")}</p>}
+            <label className="flex cursor-pointer items-center justify-between gap-2">
+              <span className="text-sm font-bold">{t("Schermo sempre attivo")}</span>
+              <input type="checkbox" checked={awake} onChange={(e) => { setAwake(e.target.checked); try { localStorage.setItem("rc_awake", e.target.checked ? "1" : "0"); } catch { /* ignora */ } }} className="h-5 w-5 shrink-0 accent-[rgb(var(--c-primary))]" />
+            </label>
             <div className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{t("Dimensione")}</span>
               <span className="flex items-center gap-1"><button onClick={() => resize(-2)} disabled={size <= 14} aria-label={t("Testo più piccolo")} className="icon-btn text-sm font-semibold">A−</button><span className="w-8 text-center text-sm">{size}</span><button onClick={() => resize(2)} disabled={size >= 30} aria-label={t("Testo più grande")} className="icon-btn text-lg font-semibold">A+</button></span></div>
             <div><p className="mb-2 text-sm font-bold">{t("Tema")}</p><div className="flex flex-wrap gap-2">
@@ -319,7 +378,7 @@ export default function Lettore() {
         </div>
       </article>
 
-      <div className="fixed inset-x-0 bottom-0 z-40">
+      {!immerse && <div className="fixed inset-x-0 bottom-0 z-40">
         {open && (
           <section aria-label={t("Chiedi all'AI")} className="mx-3 mb-2 max-w-3xl rounded-[32px] bg-surface-container px-4 pb-3 pt-3 shadow-[0_6px_28px_rgb(0_0_0/0.25)] md:mx-auto md:px-6">
             <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-outline-variant" aria-hidden />
@@ -340,7 +399,7 @@ export default function Lettore() {
             <button onClick={() => setOpen(!open)} aria-expanded={open} className="btn btn-filled ml-1 min-h-[52px] px-5"><Icon name="chat" className="h-5 w-5" /><span className="hidden sm:inline">{open ? t("Chiudi") : t("Chiedi all'AI")}</span></button>
           </div>
         </div>
-      </div>
+      </div>}
     </main>
   );
 }

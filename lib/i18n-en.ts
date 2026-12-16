@@ -478,4 +478,12 @@ export const EN: Record<string, string> = {
   "Nessun capitolo analizzato.": "No chapter analysed yet.",
   "Esportato da ReAIding Companion": "Exported from ReAIding Companion",
   "Non riesco a salvare il file.": "I cannot save the file.",
+  "Schermo sempre attivo": "Keep the screen on",
+  "Modalità a tutto schermo": "Full screen reading",
+  "Esci dalla modalità a tutto schermo": "Exit full screen reading",
+  "ancora ≈ {dur}": "about {dur} left",
+  "Puoi sceglierne più di uno.": "You can pick more than one.",
+  "Aggiungo {i} di {tot}: {name}": "Adding {i} of {tot}: {name}",
+  "{n} libri aggiunti alla libreria.": "{n} books added to the library.",
+  "{n} aggiunti, {m} non riusciti: {list}": "{n} added, {m} failed: {list}",
 };

@@ -14,6 +14,7 @@ export default function AggiungiFile() {
   const [saved, setSaved] = useState(false);
   const [drag, setDrag] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const [queue, setQueue] = useState<{ i: number; tot: number; name: string } | null>(null);
 
   async function onFile(f: File | undefined) {
     if (!f) return;
@@ -27,6 +28,34 @@ export default function AggiungiFile() {
     } catch {
       setMsg({ ok: false, text: t("Non riesco a leggere questo file. Se arriva da un negozio potrebbe avere protezione DRM: in quel caso non posso aprirlo.") });
     }
+  }
+
+  // Più file insieme: uno alla volta (così i libri pesanti non si sommano in memoria) e
+  // si salvano subito, senza passare dall'anteprima
+  async function onFiles(list: FileList | null) {
+    const files = list ? Array.from(list) : [];
+    if (files.length === 0) return;
+    if (files.length === 1) { onFile(files[0]); return; }
+    let ok = 0;
+    const failed: string[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      setP(null); setSaved(false); setMsg(null);
+      setQueue({ i: i + 1, tot: files.length, name: f.name });
+      try {
+        const name = f.name.toLowerCase();
+        let parsed: Parsed | null = null;
+        if (name.endsWith(".epub")) parsed = await parseEpub(f);
+        else if (name.endsWith(".mobi") || name.endsWith(".azw3")) parsed = await parseMobi(f);
+        if (!parsed || parsed.chapters.length === 0) throw new Error("empty");
+        await saveWork({ id: crypto.randomUUID(), title: parsed.title, author: parsed.author, kind: "libro", cover: parsed.cover, chapters: parsed.chapters, current: 1, maxRead: 1, createdAt: Date.now() });
+        ok++;
+      } catch { failed.push(f.name); }
+    }
+    setQueue(null);
+    setMsg(failed.length === 0
+      ? { ok: true, text: t("{n} libri aggiunti alla libreria.", { n: ok }) }
+      : { ok: false, text: t("{n} aggiunti, {m} non riusciti: {list}", { n: ok, m: failed.length, list: failed.join(", ") }) });
   }
 
   // Il libro arrivato dall'esterno (app Android: "Apri con" o condivisione)
@@ -58,14 +87,15 @@ export default function AggiungiFile() {
       <TopBar title={t("Aggiungi un libro")} back="/" backLabel={t("Torna alla home")} />
       <button type="button" onClick={() => input.current?.click()}
         onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
-        onDrop={(e) => { e.preventDefault(); setDrag(false); onFile(e.dataTransfer.files?.[0]); }}
+        onDrop={(e) => { e.preventDefault(); setDrag(false); onFiles(e.dataTransfer.files); }}
         className={`mt-2 flex w-full flex-col items-center gap-3 rounded-[28px] border-2 border-dashed px-6 py-10 text-center transition ${drag ? "border-primary bg-primary-container" : "border-outline-variant bg-surface-container hover:bg-surface-high"}`}>
         <span className="flex h-16 w-16 items-center justify-center rounded-full bg-primary-container text-on-primary-container"><Icon name="upload" className="h-8 w-8" /></span>
         <span className="text-lg font-semibold">{t("Scegli un file EPUB o MOBI")}</span>
-        <span className="text-sm text-on-surface-variant">{t("Il libro resta sul tuo dispositivo.")} <span className="hidden md:inline">{t("Puoi anche trascinarlo qui.")}</span></span>
+        <span className="text-sm text-on-surface-variant">{t("Il libro resta sul tuo dispositivo.")} {t("Puoi sceglierne più di uno.")} <span className="hidden md:inline">{t("Puoi anche trascinarlo qui.")}</span></span>
       </button>
-      <input ref={input} type="file" accept=".epub,.mobi,.azw3" className="hidden" onChange={(e) => { onFile(e.target.files?.[0]); e.target.value = ""; }} />
+      <input ref={input} type="file" accept=".epub,.mobi,.azw3" multiple className="hidden" onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
 
+      {queue && <p role="status" className="banner mt-4">{t("Aggiungo {i} di {tot}: {name}", { i: queue.i, tot: queue.tot, name: queue.name })}</p>}
       {msg && <p role="status" className={`mt-4 ${msg.ok ? "banner" : "banner-error"}`}>{msg.text}</p>}
 
       {p && (
