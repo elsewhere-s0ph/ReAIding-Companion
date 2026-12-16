@@ -1,0 +1,58 @@
+
+> ai-reading-companion@1.5.0 build
+> node scripts/fetch-fonts.mjs && next build
+
+fetch-fonts: literata-400.woff2 (20 KB)
+fetch-fonts: literata-400i.woff2 (21 KB)
+fetch-fonts: literata-700.woff2 (21 KB)
+fetch-fonts: literata-700i.woff2 (22 KB)
+fetch-fonts: atkinson-400.woff2 (17 KB)
+fetch-fonts: atkinson-700.woff2 (17 KB)
+fetch-fonts: opendyslexic-400.woff2 (113 KB)
+fetch-fonts: opendyslexic-700.woff2 (118 KB)
+fetch-fonts: caratteri pronti (8).
+⚠ No build cache found. Please configure build caching for faster rebuilds. Read more: https://nextjs.org/docs/messages/no-cache
+Attention: Next.js now collects completely anonymous telemetry regarding usage.
+This information is used to shape Next.js' roadmap and prioritize features.
+You can learn more, including how to opt-out if you'd not like to participate in this anonymous program, by visiting the following URL:
+https://nextjs.org/telemetry
+
+  ▲ Next.js 14.2.15
+
+   Creating an optimized production build ...
+ ✓ Compiled successfully
+   Linting and checking validity of types ...
+   Collecting page data ...
+   Generating static pages (0/17) ...
+   Generating static pages (4/17) 
+   Generating static pages (8/17) 
+   Generating static pages (12/17) 
+ ✓ Generating static pages (17/17)
+   Finalizing page optimization ...
+   Collecting build traces ...
+
+Route (app)                              Size     First Load JS
+┌ ○ /                                    10.6 kB         138 kB
+├ ○ /_not-found                          873 B          88.4 kB
+├ ○ /aggiungi-file                       84.7 kB         203 kB
+├ ○ /aiuto                               884 B           124 kB
+├ ○ /backup                              9.68 kB         137 kB
+├ ○ /cerca                               2.78 kB         121 kB
+├ ○ /chat                                910 B           136 kB
+├ ○ /condizioni                          3.04 kB         121 kB
+├ ○ /domande                             4.53 kB         131 kB
+├ ○ /impostazioni                        11.5 kB         138 kB
+├ ○ /lettore                             11.9 kB         147 kB
+├ ○ /libreria                            3.66 kB         122 kB
+├ ○ /memoria                             8.66 kB         136 kB
+├ ○ /privacy                             5.07 kB         123 kB
+└ ○ /statistiche                         3.6 kB          122 kB
++ First Load JS shared by all            87.5 kB
+  ├ chunks/117-1866a7eb03959ee5.js       31.7 kB
+  ├ chunks/fd9d1056-0a639e639387004b.js  53.6 kB
+  └ other shared chunks (total)          2.16 kB
+
+
+○  (Static)  prerendered as static content
+
+exit=0
