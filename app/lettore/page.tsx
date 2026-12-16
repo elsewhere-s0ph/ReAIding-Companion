@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { getWork, setLastOpened, setProgress, type Work } from "@/lib/library";
 import { chunkWork } from "@/lib/rag";
@@ -87,6 +87,9 @@ export default function Lettore() {
   const [note, setNote] = useState("");
   const [immerse, setImmerse] = useState(false);
   const [awake, setAwake] = useState(false);
+  const [paged, setPaged] = useState(false); // true = sfoglia a pagine (colonne orizzontali), false = scorrimento
+  const [pg, setPg] = useState(0);           // pagina corrente del capitolo (0-based)
+  const [tp, setTp] = useState(1);           // pagine totali del capitolo corrente
   const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean }>({ tick: 0 });
   const [anns, setAnns] = useState<Ann[]>([]);
   const [sel, setSel] = useState<{ start: number; end: number; quote: string; x: number; y: number } | null>(null);
@@ -94,6 +97,13 @@ export default function Lettore() {
   const [draftNote, setDraftNote] = useState("");
   const [editBox, setEditBox] = useState<{ x: number; y: number } | null>(null);
   const articleRef = useRef<HTMLElement>(null);
+  const botRef = useRef<HTMLDivElement>(null);     // barra in basso: misura lo spazio utile della pagina
+  const landEndRef = useRef(false);                // tornando al capitolo precedente, atterra all'ultima pagina
+  const landFracRef = useRef<number | null>(null); // frazione di capitolo da ritrovare quando si passa a pagine
+  const fracRef = useRef(1);                       // frazione raggiunta: non perde il punto quando cambia il layout
+  const pgRef = useRef(0); pgRef.current = pg;      // valori freschi anche dentro rAF e setTimeout
+  const tpRef = useRef(1); tpRef.current = tp;
+  const downRef = useRef<{ x: number; y: number; t: number } | null>(null);
   const autoMem = useAutoMemStatus();
   const rateWait = useRateWait();
 
@@ -117,6 +127,7 @@ export default function Lettore() {
     });
     try { const s = Number(localStorage.getItem("rc_font")); if (s >= 14 && s <= 30) setSize(s); } catch { /* ignora */ }
     try { setAwake(localStorage.getItem("rc_awake") === "1"); } catch { /* ignora */ }
+    try { setPaged(localStorage.getItem("rc_rmode") === "pages"); } catch { /* ignora */ }
   }, []);
 
   // Statistiche di lettura: il tempo scorre solo a schermo visibile, 5 secondi alla volta,
@@ -139,17 +150,24 @@ export default function Lettore() {
     const wid = work.id, cn = n, ch = work.chapters.find((c) => c.n === n);
     if (!ch) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let cleanupScroll: (() => void) | undefined;
     const save = () => {
       const el = articleRef.current;
       if (!el) return;
-      const y = Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
+      // a pagine la frazione del capitolo è quanta ne hai vista girando (1 pagina = 1 colonna);
+      // nello scorrimento è la posizione della finestra, come i segnalibri
+      const y = paged ? Math.min(1, (pg + 1) / Math.max(1, tp)) : Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
       savePos(wid, cn, Math.floor(y * ch.text.length));
     };
-    const onScroll = () => { if (timer) clearTimeout(timer); timer = setTimeout(save, 700); };
-    window.addEventListener("scroll", onScroll, { passive: true });
+    if (paged) save();
+    else {
+      const onScroll = () => { if (timer) clearTimeout(timer); timer = setTimeout(save, 700); };
+      window.addEventListener("scroll", onScroll, { passive: true });
+      cleanupScroll = () => window.removeEventListener("scroll", onScroll);
+    }
     window.addEventListener("pagehide", save);
-    return () => { window.removeEventListener("scroll", onScroll); window.removeEventListener("pagehide", save); if (timer) clearTimeout(timer); };
-  }, [state, work?.id, n]);
+    return () => { if (cleanupScroll) cleanupScroll(); window.removeEventListener("pagehide", save); if (timer) clearTimeout(timer); };
+  }, [state, work?.id, n, paged, pg, tp]);
 
   // Schermo sempre attivo durante la lettura (Wake Lock): si riattiva da solo quando
   // l'app torna in primo piano, e finisce appena esci dal libro
@@ -202,6 +220,119 @@ export default function Lettore() {
     document.addEventListener("selectionchange", onChange);
     return () => { document.removeEventListener("selectionchange", onChange); if (timer) clearTimeout(timer); };
   }, []);
+
+  // --- Modalità a pagine: il capitolo scorre in colonne orizzontali (una per pagina) ---
+  // Il modello di posizione resta quello a caratteri (Shield, segnalibri): le pagine sono
+  // solo presentazione, la frazione del capitolo si mappa avanti e indietro. È la base
+  // pulita anche per il futuro sync con KOReader, che ragiona a percentuale del libro.
+  const PG_GAP = 40; // spazio tra le colonne, in px
+  // il contenitore delle colonne è il primo figlio dell'articolo (c'è sempre, anche a scorrimento)
+  function pagedInner(): HTMLElement | null {
+    const el = articleRef.current?.firstElementChild;
+    return el instanceof HTMLElement ? el : null;
+  }
+  function pageTotal(): number {
+    const art = articleRef.current, inner = pagedInner();
+    if (!art || !inner) return 1;
+    const step = inner.clientWidth + PG_GAP;
+    return Math.max(1, Math.round((inner.scrollWidth + PG_GAP) / step));
+  }
+  function pageOfEl(el: Element): number {
+    const art = articleRef.current, inner = pagedInner();
+    if (!art || !inner) return 0;
+    const step = inner.clientWidth + PG_GAP;
+    // floor, non round: un elemento in fondo alla colonna giusta non deve saltare alla successiva
+    const j = pgRef.current + Math.floor((el.getBoundingClientRect().left - inner.getBoundingClientRect().left) / step);
+    return Math.max(0, Math.min(pageTotal() - 1, j));
+  }
+  // mostra un elemento (risultato di ricerca, evidenziazione): a pagine salta alla sua pagina
+  function showEl(el: Element | null) {
+    if (!el) return;
+    if (!paged) { el.scrollIntoView({ block: "center" }); return; }
+    setPg(pageOfEl(el));
+  }
+  function turn(d: number) {
+    if (!paged || !work) return;
+    if (d > 0) { if (pg < tp - 1) setPg(pg + 1); else go(n + 1); }
+    else { if (pg > 0) setPg(pg - 1); else if (n > 1) { landEndRef.current = true; go(n - 1); } }
+  }
+  const turnRef = useRef(turn); turnRef.current = turn;
+  function togglePaged(on: boolean) {
+    const art = articleRef.current, inner = pagedInner();
+    if (on && art && !paged) {
+      // passa a pagine restando dove sei: la frazione di capitolo si ritrova dopo la misura
+      landFracRef.current = Math.min(1, Math.max(0, (window.scrollY - art.offsetTop + 80) / Math.max(1, art.offsetHeight)));
+      setPg(0);
+    } else if (!on && paged && art) {
+      const f = Math.min(1, (pg + 1) / Math.max(1, tp));
+      art.style.height = "";
+      if (inner) { inner.style.columnWidth = ""; inner.style.transform = ""; }
+      window.scrollTo(0, art.offsetTop + f * art.offsetHeight - 80);
+    }
+    setPaged(on);
+    try { localStorage.setItem("rc_rmode", on ? "pages" : "scroll"); } catch { /* ignora */ }
+  }
+  // Misura: altezza utile (fino alla barra in basso o al bordo in immersione), larghezza
+  // colonna, totale pagine e spostamento della pagina corrente. Riesegue a ogni cambio
+  // che tocca il layout (capitolo, aspetto, dimensione, barre, pagina).
+  useEffect(() => {
+    if (!paged || state !== "ok") return;
+    const art = articleRef.current, inner = pagedInner();
+    if (!art || !inner) return;
+    let alive = true;
+    const measure = () => {
+      if (!alive) return;
+      const bot = immerse ? window.innerHeight : (botRef.current ? botRef.current.getBoundingClientRect().top : window.innerHeight);
+      const top = art.getBoundingClientRect().top;
+      art.style.height = Math.max(200, Math.floor(bot - top - 10)) + "px";
+      inner.style.columnWidth = inner.clientWidth + "px";
+      inner.style.transform = "translateX(" + -(pgRef.current * (inner.clientWidth + PG_GAP)) + "px)";
+      const total = pageTotal();
+      const prev = tpRef.current;
+      setTp(total);
+      if (landFracRef.current !== null) { const f = landFracRef.current; landFracRef.current = null; setPg(Math.max(0, Math.min(total - 1, Math.round(f * total) - 1))); }
+      else if (total !== prev) setPg((p) => Math.max(0, Math.min(total - 1, Math.round(fracRef.current * total) - 1)));
+      fracRef.current = Math.min(1, (pgRef.current + 1) / Math.max(1, total));
+    };
+    measure();
+    const onResize = () => measure();
+    window.addEventListener("resize", onResize);
+    (document as any).fonts?.ready?.then(() => { if (alive) measure(); });
+    return () => { alive = false; window.removeEventListener("resize", onResize); };
+  }, [paged, state, n, look, size, immerse, open, pg]);
+  // a pagine non c'è lo scroll: la barra della selezione si chiude girando pagina
+  useEffect(() => { if (sel && paged) setSel(null); }, [pg]);
+  // frecce e pagine su tastiera fisico (desktop)
+  useEffect(() => {
+    if (!paged) return;
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (document.activeElement?.tagName || "").toLowerCase();
+      if (panel || edit || tag === "input" || tag === "textarea" || tag === "select") return;
+      if (e.key === "ArrowRight" || e.key === "PageDown" || e.key === " ") { e.preventDefault(); turnRef.current(1); }
+      else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); turnRef.current(-1); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [paged, panel, edit]);
+  // tap ai bordi e swipe orizzontale sul testo (la selezione e i bottoni vincono sul giro di pagina)
+  function pgDown(ev: RPointerEvent) { if (!paged) return; downRef.current = { x: ev.clientX, y: ev.clientY, t: Date.now() }; }
+  function pgUp(ev: RPointerEvent) {
+    if (!paged) return;
+    const d = downRef.current; downRef.current = null;
+    if (!d) return;
+    const s = window.getSelection();
+    if (s && !s.isCollapsed) return;
+    if ((ev.target as HTMLElement).closest("button, a, .rc-hl, blockquote")) return;
+    const dx = ev.clientX - d.x, dy = ev.clientY - d.y, dt = Date.now() - d.t;
+    if (Math.abs(dx) > 48 && Math.abs(dx) > 2 * Math.abs(dy)) { turn(dx < 0 ? 1 : -1); return; }
+    if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && dt < 400) {
+      const r = articleRef.current?.getBoundingClientRect();
+      if (!r) return;
+      const rel = (ev.clientX - r.left) / Math.max(1, r.width);
+      if (rel < 0.3) turn(-1); else if (rel > 0.7) turn(1);
+    }
+  }
+
   function saveLook(l: Look) {
     // con "solo per questo libro" attivo l'aspetto si salva sul libro, non sul default
     try { localStorage.setItem(own && work ? lookKey(work.id) : "rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
@@ -246,9 +377,14 @@ export default function Lettore() {
     if (!jump.tick) return;
     const id = requestAnimationFrame(() => {
       const el = articleRef.current;
-      if (jump.find) { const m = el?.querySelector("mark"); if (m) { m.scrollIntoView({ block: "center" }); return; } }
-      if (jump.y !== undefined && el) { window.scrollTo(0, el.offsetTop + jump.y * el.offsetHeight - 80); return; }
-      window.scrollTo(0, 0);
+      if (jump.find) { const m = el?.querySelector("mark"); if (m) { if (paged) setPg(pageOfEl(m)); else m.scrollIntoView({ block: "center" }); return; } }
+      if (jump.y !== undefined && el) {
+        if (paged) { const total = pageTotal(); setPg(Math.max(0, Math.min(total - 1, Math.round(jump.y * total) - 1))); }
+        else window.scrollTo(0, el.offsetTop + jump.y * el.offsetHeight - 80);
+        return;
+      }
+      if (paged) { if (landEndRef.current) { landEndRef.current = false; setPg(pageTotal() - 1); } else setPg(0); }
+      else window.scrollTo(0, 0);
     });
     return () => cancelAnimationFrame(id);
   }, [jump.tick]);
@@ -320,7 +456,7 @@ export default function Lettore() {
 
   function addBookmark() {
     const el = articleRef.current; if (!work || !chapter || !el) return;
-    const y = Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
+    const y = paged ? Math.min(1, (pg + 1) / Math.max(1, tp)) : Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
     if (bms.some((b) => !b.del && b.chapter === n && Math.abs(b.y - y) < 0.01)) { setNote(t("Segnalibro già presente qui.")); return; }
     const i = Math.floor(y * chapter.text.length);
     const start = chapter.text.indexOf(" ", i); const from = start === -1 ? i : start + 1;
@@ -382,9 +518,9 @@ export default function Lettore() {
   function goToAnn(a: Ann) {
     setPanel(null);
     if (a.kind === "note") { if (a.chapter !== n) go(a.chapter); return; }
-    if (a.chapter === n) { document.getElementById("ann-" + a.id)?.scrollIntoView({ block: "center" }); return; }
+    if (a.chapter === n) { showEl(document.getElementById("ann-" + a.id)); return; }
     go(a.chapter);
-    setTimeout(() => { document.getElementById("ann-" + a.id)?.scrollIntoView({ block: "center" }); }, 90);
+    setTimeout(() => { showEl(document.getElementById("ann-" + a.id)); }, 90);
   }
   async function esportaAnn() {
     if (!work) return;
@@ -455,14 +591,14 @@ export default function Lettore() {
   const prog = pct + "%" + (rem > 0 ? " · " + t("ancora ≈ {dur}", { dur: fmtDur(rem) }) : "");
   const chapterNote = visibleAnn(anns).find((a) => a.kind === "note" && a.chapter === n);
   return (
-    <main className={open ? "pb-[28rem]" : "pb-40"}>
+    <main className={paged ? "" : open ? "pb-[28rem]" : "pb-40"}>
       {immerse ? (
         <div className="fixed right-3 top-3 z-50 flex gap-1 rounded-full bg-surface-container/90 px-1 py-1 shadow-md backdrop-blur">
           <button onClick={() => toggle("aa")} aria-label={t("Aspetto del testo")} className="icon-btn text-base font-semibold">Aa</button>
           <button onClick={toggleImmerse} aria-label={t("Esci dalla modalità a tutto schermo")} className="icon-btn"><Icon name="close" /></button>
         </div>
       ) : (
-      <TopBar title={work.title} sub={t("Capitolo {n} di {total}", { n, total }) + " · " + prog} back="/libreria" backLabel={t("Libreria")}
+      <TopBar title={work.title} sub={t("Capitolo {n} di {total}", { n, total }) + (paged ? " · " + t("p. {x} di {y}", { x: Math.min(pg + 1, tp), y: tp }) : "") + " · " + prog} back="/libreria" backLabel={t("Libreria")}
         actions={<div className="flex basis-full flex-wrap items-center justify-center gap-1 sm:basis-auto">
           <button onClick={toggleImmerse} aria-label={t("Modalità a tutto schermo")} aria-pressed={immerse} className="icon-btn"><Icon name="eye" /></button>
           <button onClick={() => toggle("find")} aria-label={t("Cerca nel libro")} aria-expanded={panel === "find"} className="icon-btn"><Icon name="search" /></button>
@@ -515,6 +651,9 @@ export default function Lettore() {
               <span className="text-sm font-bold">{t("Schermo sempre attivo")}</span>
               <input type="checkbox" checked={awake} onChange={(e) => { setAwake(e.target.checked); try { localStorage.setItem("rc_awake", e.target.checked ? "1" : "0"); } catch { /* ignora */ } }} className="h-5 w-5 shrink-0 accent-[rgb(var(--c-primary))]" />
             </label>
+            <div><p className="mb-2 text-sm font-bold">{t("Modalità di lettura")}</p><div className="flex flex-wrap gap-2">
+              {([[false, "Scorri"], [true, "Pagine"]] as const).map(([k, l]) => <button key={String(k)} onClick={() => togglePaged(k)} aria-pressed={paged === k} className={chip(paged === k)}>{t(l)}</button>)}</div>
+              <p className="mt-1 text-xs text-on-surface-variant">{t("Con Pagine giri la pagina con un tap ai bordi o con uno swipe.")}</p></div>
             <div className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{t("Dimensione")}</span>
               <span className="flex items-center gap-1"><button onClick={() => resize(-2)} disabled={size <= 14} aria-label={t("Testo più piccolo")} className="icon-btn text-sm font-semibold">A−</button><span className="w-8 text-center text-sm">{size}</span><button onClick={() => resize(2)} disabled={size >= 30} aria-label={t("Testo più grande")} className="icon-btn text-lg font-semibold">A+</button></span></div>
             <div><p className="mb-2 text-sm font-bold">{t("Tema")}</p><div className="flex flex-wrap gap-2">
@@ -598,7 +737,9 @@ export default function Lettore() {
           <button onClick={() => go(maxRead)} className="btn btn-text btn-sm shrink-0">{t("Vai al {n}", { n: maxRead })}</button>
         </div>
       )}
-      <article ref={articleRef} onMouseUp={() => setTimeout(selEnd, 50)} onTouchEnd={() => setTimeout(selEnd, 400)} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
+      <article ref={articleRef} onMouseUp={() => setTimeout(selEnd, 50)} onTouchEnd={() => setTimeout(selEnd, 400)} onPointerDown={pgDown} onPointerUp={pgUp} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""} ${paged ? "overflow-hidden" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
+        {/* in modalità a pagine questo contenitore scorre in colonne (una per pagina) */}
+        <div className={paged ? "rc-paged" : ""}>
         <h2 className="text-[1.9rem] font-bold leading-tight" style={{ fontFamily: FONTS[look.font].stack }}>{chapter.title}</h2>
         {chapterNote && (
           <blockquote onClick={openChapterNote} className="mt-3 cursor-pointer rounded-2xl bg-primary-container/60 p-3 text-sm italic">
@@ -609,13 +750,14 @@ export default function Lettore() {
         <div className={`mt-5 rc-text rc-para-${look.para} ${look.justify ? "rc-justify" : ""}`} style={{ fontFamily: FONTS[look.font].stack, fontSize: size, lineHeight: look.lh }}>
           {parags}
         </div>
-        <div className="mt-10 flex flex-wrap justify-between gap-3">
+        <div className="mt-10 flex flex-wrap justify-between gap-3 rc-chapnav">
           <button onClick={() => go(n - 1)} disabled={n <= 1} className="btn btn-outlined"><Icon name="prev" className="h-5 w-5" />{t("Precedente")}</button>
           <button onClick={() => go(n + 1)} disabled={n >= total} className="btn btn-filled">{t("Capitolo successivo")}<Icon name="next" className="h-5 w-5" /></button>
         </div>
+        </div>
       </article>
 
-      {!immerse && <div className="fixed inset-x-0 bottom-0 z-40">
+      {!immerse && <div ref={botRef} className="fixed inset-x-0 bottom-0 z-40">
         {open && (
           <section aria-label={t("Chiedi all'AI")} className="mx-3 mb-2 max-w-3xl rounded-[32px] bg-surface-container px-4 pb-3 pt-3 shadow-[0_6px_28px_rgb(0_0_0/0.25)] md:mx-auto md:px-6">
             <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-outline-variant" aria-hidden />

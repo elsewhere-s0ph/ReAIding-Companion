@@ -202,3 +202,12 @@
 .rc-hl-3 { background: rgb(240 98 146 / .32); }
 .rc-hl-4 { background: rgb(158 106 226 / .32); }
 .rc-hl-note { text-decoration: underline dotted 2px; text-underline-offset: 3px; }
+
+/* Modalità a pagine del lettore: il capitolo scorre in colonne orizzontali, una per
+   pagina. Il contenitore .rc-paged viene traslato in orizzontale dal JS: il ritaglio
+   (overflow-hidden) sta sull'articolo, non qui, altrimenti si muoverebbe insieme
+   alla pagina. column-fill: auto riempie la colonna prima di passare alla successiva,
+   altrimenti il testo si bilancia e le pagine diventano lunghe la metà. */
+.rc-paged { height: 100%; column-gap: 2.5rem; column-fill: auto; orphans: 2; widows: 2; }
+.rc-paged blockquote { break-inside: avoid; }
+.rc-paged .rc-chapnav { break-inside: avoid; }
