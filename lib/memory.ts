@@ -4,7 +4,7 @@ import { EXTRACT_SYSTEM, cleanExtracted, parseLoose } from "./prompts";
 import type { Work } from "./library";
 import { activeProfile } from "./aiconfig";
 import { aiTitle } from "./privacy";
-import { t } from "@/lib/i18n";
+import { getLang, t } from "@/lib/i18n";
 
 // Memoria narrativa: una "scheda" per ogni capitolo analizzato, salvata sul dispositivo.
 // SPOILER SHIELD: si analizzano solo capitoli <= capitolo corrente, e quando si mostra la scheda
@@ -66,6 +66,54 @@ async function callExtract(title: string, chapter: number, current: number, text
 }
 
 const norm = (s: string) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]/g, "").trim();
+
+// --- Fusione degli alias: lo stesso personaggio può comparire come «Wake», «Mr. Wake» o «Alan Wake» ---
+// Si fondono i nomi quando i token dell'uno sono tutti contenuti nell'altro (nome, cognome o entrambi);
+// se un nome corto potrebbe appartenere a più personaggi diversi resta separato (meglio due nodi che uno sbagliato).
+const HONORIFIC = /^\s*(mr|mrs|ms|miss|dr|prof|sig|signora|signorina|sir|lady|lord|don|donna|the)\b[\s.]*/i;
+const bare = (s: string) => norm(String(s).replace(HONORIFIC, ""));
+function aliasMap(names: string[]): Map<string, string> {
+  const raws = [...new Set(names.map((n) => String(n || "").trim()).filter(Boolean))];
+  const keys = [...new Set(raws.map(bare).filter(Boolean))].sort((a, b) => b.split(" ").length - a.split(" ").length || b.length - a.length);
+  const groups: { toks: Set<string>; keys: Set<string> }[] = [];
+  for (const k of keys) {
+    const toks = new Set(k.split(" ").filter(Boolean));
+    const cand = groups.filter((g) => [...toks].every((w) => g.toks.has(w)));
+    if (cand.length === 1) { cand[0].keys.add(k); continue; } // alias di un solo personaggio già noto
+    groups.push({ toks, keys: new Set([k]) }); // personaggio nuovo (o nome ambiguo: resta per conto suo)
+  }
+  const out = new Map<string, string>();
+  for (const g of groups) {
+    let best = "";
+    for (const raw of raws) { const b = bare(raw); if (g.keys.has(b) && b.length > bare(best).length) best = raw; } // il nome più completo vince
+    for (const k of g.keys) out.set(k, best);
+  }
+  return out;
+}
+const canon = (s: string, m: Map<string, string>) => m.get(bare(s)) || String(s || "").trim();
+
+// Le categorie dei legami: colorano gli archi del grafo e le chip nella card del personaggio
+export const CATS: { label: string; color: string; re: RegExp }[] = [
+  { label: "Amore", color: "rgb(240 98 146)", re: /amor|innamor|fidanz|mogli|marit|coppia|baci|passio|frequent|sposa|partner|wife|husband|spouse|marri|fianc|love|romanc|girlfriend|boyfriend|kiss/i },
+  { label: "Famiglia", color: "rgb(255 184 0)", re: /fratel|sorell|madre|padre|figli|nonn|zi[oa]|cugin|famig|genitor|matrig|patrig|brother|sister|mother|father|son|daughter|family|grandm|grandf|aunt|uncle|cousin|nephew|niece/i },
+  { label: "Amicizia", color: "rgb(0 191 102)", re: /amic|alleat|compagn|conoscent|sosten|consigli|collegh|soccor|rescu|friend|ally|companion|support|colleague|agent|assist|mentor|boss|fan/i },
+  { label: "Ostilità", color: "rgb(220 80 80)", re: /nemic|rival|inimic|antagon|sospett|tradiment|guerra|odi[oa]|enemy|foe|hostile|nemesis|traitor|betray|stalker|kidnap|killer/i },
+];
+export const catOf = (tipo: string) => CATS.find((c) => c.re.test(tipo)) || { label: "Altro", color: "rgb(138 148 158)" };
+
+// Le analisi più vecchie scrivevano i tipi di legame nella lingua del brano: i più comuni si portano nella lingua dell'app
+const TIPO_IT: Record<string, string> = {
+  "wife of": "moglie di", "husband of": "marito di", "partner of": "partner di", "lover of": "amante di",
+  "girlfriend of": "fidanzata di", "boyfriend of": "fidanzato di", "fiance of": "fidanzato di",
+  "friend of": "amico di", "best friend of": "migliore amico di", "enemy of": "nemico di", "rival of": "rivale di",
+  "ally of": "alleato di", "brother of": "fratello di", "sister of": "sorella di", "mother of": "madre di",
+  "father of": "padre di", "son of": "figlio di", "daughter of": "figlia di", "aunt of": "zia di", "uncle of": "zio di",
+  "cousin of": "cugino di", "mentor of": "mentore di", "boss of": "capo di", "employee of": "dipendente di",
+  "agent of": "agente di", "assistant of": "assistente di", "fan of": "fan di", "admirer of": "ammiratore di",
+  "follower of": "seguace di", "servant of": "servo di", "savior of": "salvatore di", "rescuer of": "soccorritore di",
+  "colleague of": "collega di", "neighbor of": "vicino di", "kidnapper of": "rapitore di", "killer of": "assassino di",
+};
+const tipoLang = (tipo: string) => (getLang() === "en" ? tipo : TIPO_IT[tipo.toLowerCase().trim()] || tipo);
 
 function mergeEntries(list: Entry[]): Entry[] {
   const map = new Map<string, Entry>();
@@ -144,13 +192,17 @@ export type Card = {
   analizzati: number;
 };
 
-function collect(mem: MemStore, current: number, pick: (c: ChapterMem) => Entry[]): Item[] {
+// Un personaggio (o luogo/oggetto) chiamato in modo diverso nei capitoli è una sola voce: «Wake», «Mr. Wake»
+// e «Alan Wake» diventano un unico Alan Wake con tutte le note. La mappa degli alias serve solo per i personaggi.
+function collect(vis: ChapterMem[], m: Map<string, string> | null, pick: (c: ChapterMem) => Entry[]): Item[] {
   const map = new Map<string, Item>();
-  for (const c of Object.values(mem).filter((c) => c.n <= current).sort((a, b) => a.n - b.n)) {
+  for (const c of vis) {
     for (const e of pick(c)) {
-      const k = norm(e.nome); if (!k) continue;
-      const it = map.get(k) || { nome: e.nome, first: c.n, note: [] };
+      const nome = m ? canon(e.nome, m) : e.nome;
+      const k = m ? bare(nome) : norm(nome); if (!k) continue;
+      const it = map.get(k) || { nome, first: c.n, note: [] };
       if (e.descrizione) it.note.push({ n: c.n, testo: e.descrizione });
+      if (c.n < it.first) it.first = c.n;
       map.set(k, it);
     }
   }
@@ -158,31 +210,35 @@ function collect(mem: MemStore, current: number, pick: (c: ChapterMem) => Entry[
   return [...map.values()].sort((a, b) => b.note.length - a.note.length || a.first - b.first);
 }
 
-// Relazioni visibili (Spoiler Shield gia applicato da chi chiama): ogni legame con il primo capitolo in cui appare
-function relationsOf(vis: ChapterMem[]): { da: string; verso: string; tipo: string; n: number }[] {
-  const seen = new Set<string>();
-  const out: { da: string; verso: string; tipo: string; n: number }[] = [];
+// Relazioni visibili (Spoiler Shield gia applicato da chi chiama): ogni legame con il primo capitolo in cui appare.
+// I nomi diventano canonici («Wake» e «Mr. Wake» -> «Alan Wake») e lo stesso legame raccontato in modi diversi
+// nei capitoli («moglie di», «marito di», «partner of») si fonde in una sola riga per categoria e coppia.
+function relationsOf(vis: ChapterMem[], m: Map<string, string>): { da: string; verso: string; tipo: string; n: number }[] {
+  const seen = new Map<string, { da: string; verso: string; tipo: string; n: number }>();
   for (const c of vis) for (const r of c.relazioni || []) {
-    if (!norm(r.da) || !norm(r.verso)) continue;
-    const k = norm(r.da) + "|" + norm(r.verso) + "|" + norm(r.tipo);
-    if (seen.has(k)) continue;
-    seen.add(k);
-    out.push({ ...r, n: c.n });
+    if (!r.tipo) continue;
+    const da = canon(r.da, m), verso = canon(r.verso, m);
+    if (!bare(da) || !bare(verso) || bare(da) === bare(verso)) continue; // dopo la fusione degli alias può restare un legame con se stesso
+    const a = bare(da), b = bare(verso);
+    const k = (a < b ? a + "|" + b : b + "|" + a) + "|" + catOf(r.tipo).label;
+    if (!seen.has(k)) seen.set(k, { da, verso, tipo: tipoLang(r.tipo), n: c.n });
   }
-  return out;
+  return [...seen.values()];
 }
 
 // Costruisce la scheda mostrabile: SOLO capitoli <= current
 export function buildCard(mem: MemStore, current: number): Card {
   const vis = Object.values(mem).filter((c) => c.n <= current).sort((a, b) => a.n - b.n);
+  // con che nomi compare ogni personaggio: serve a fondere gli alias («Wake» = «Alan Wake» = «Mr. Wake»)
+  const m = aliasMap(vis.flatMap((c) => [...c.personaggi.map((p) => p.nome), ...(c.relazioni || []).flatMap((r) => [r.da, r.verso])]));
   return {
-    personaggi: collect(mem, current, (c) => c.personaggi),
-    luoghi: collect(mem, current, (c) => c.luoghi),
-    oggetti: collect(mem, current, (c) => c.oggetti),
+    personaggi: collect(vis, m, (c) => c.personaggi),
+    luoghi: collect(vis, null, (c) => c.luoghi),
+    oggetti: collect(vis, null, (c) => c.oggetti),
     eventi: vis.flatMap((c) => c.eventi.map((testo) => ({ n: c.n, testo }))),
     misteri: vis.flatMap((c) => c.misteri.map((testo) => ({ n: c.n, testo }))),
     riassunti: vis.filter((c) => c.riassunto).map((c) => ({ n: c.n, testo: c.riassunto as string })),
-    relazioni: relationsOf(vis),
+    relazioni: relationsOf(vis, m),
     analizzati: vis.length,
   };
 }
