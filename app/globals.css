@@ -207,7 +207,12 @@
    pagina. Il contenitore .rc-paged viene traslato in orizzontale dal JS: il ritaglio
    (overflow-hidden) sta sull'articolo, non qui, altrimenti si muoverebbe insieme
    alla pagina. column-fill: auto riempie la colonna prima di passare alla successiva,
-   altrimenti il testo si bilancia e le pagine diventano lunghe la metà. */
-.rc-paged { height: 100%; column-gap: 2.5rem; column-fill: auto; orphans: 2; widows: 2; }
+   altrimenti il testo si bilancia e le pagine diventano lunghe la metà.
+   Il column-gap è in PX e deve valere i 40px che il lettore usa come fallback: il JS lo rilegge
+   comunque da getComputedStyle, ma tenere i due valori uguali evita lo sfasamento
+   iniziale. touch-action: pan-y è ciò che fa vivere lo swipe: senza, il WebView
+   reclama il gesto di scorrimento e manda pointercancel INVECE di pointerup. */
+.rc-paged, .rc-paged-host { touch-action: pan-y; }
+.rc-paged { height: 100%; column-gap: 40px; column-fill: auto; orphans: 2; widows: 2; }
 .rc-paged blockquote { break-inside: avoid; }
 .rc-paged .rc-chapnav { break-inside: avoid; }

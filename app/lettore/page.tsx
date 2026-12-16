@@ -104,6 +104,7 @@ export default function Lettore() {
   const pgRef = useRef(0); pgRef.current = pg;      // valori freschi anche dentro rAF e setTimeout
   const tpRef = useRef(1); tpRef.current = tp;
   const downRef = useRef<{ x: number; y: number; t: number } | null>(null);
+  const gapRef = useRef(40); // gap reale tra le colonne: 40 come il column-gap di globals.css, poi riletto dal CSS a ogni misura (rem e px non coincidono sui telefoni col font di sistema scalato)
   const autoMem = useAutoMemStatus();
   const rateWait = useRateWait();
 
@@ -225,7 +226,6 @@ export default function Lettore() {
   // Il modello di posizione resta quello a caratteri (Shield, segnalibri): le pagine sono
   // solo presentazione, la frazione del capitolo si mappa avanti e indietro. È la base
   // pulita anche per il futuro sync con KOReader, che ragiona a percentuale del libro.
-  const PG_GAP = 40; // spazio tra le colonne, in px
   // il contenitore delle colonne è il primo figlio dell'articolo (c'è sempre, anche a scorrimento)
   function pagedInner(): HTMLElement | null {
     const el = articleRef.current?.firstElementChild;
@@ -234,16 +234,30 @@ export default function Lettore() {
   function pageTotal(): number {
     const art = articleRef.current, inner = pagedInner();
     if (!art || !inner) return 1;
-    const step = inner.clientWidth + PG_GAP;
-    return Math.max(1, Math.round((inner.scrollWidth + PG_GAP) / step));
+    const step = inner.clientWidth + gapRef.current;
+    return Math.max(1, Math.round((inner.scrollWidth + gapRef.current) / step));
   }
   function pageOfEl(el: Element): number {
     const art = articleRef.current, inner = pagedInner();
     if (!art || !inner) return 0;
-    const step = inner.clientWidth + PG_GAP;
+    const step = inner.clientWidth + gapRef.current;
+    // offsetLeft non sente il transform (a differenza di getBoundingClientRect): dà la pagina
+    // giusta anche a layout appena rifatto, prima che lo spostamento venga applicato.
     // floor, non round: un elemento in fondo alla colonna giusta non deve saltare alla successiva
-    const j = pgRef.current + Math.floor((el.getBoundingClientRect().left - inner.getBoundingClientRect().left) / step);
+    const j = Math.floor(((el as HTMLElement).offsetLeft - inner.offsetLeft) / step);
     return Math.max(0, Math.min(pageTotal() - 1, j));
+  }
+  // frazione di capitolo -> pagina passando dai CARATTERI (il modello vero, non i pixel):
+  // così atterrano bene anche i segnalibri creati quando il libro si leggeva a scorrimento
+  function pageOfChar(frac: number): number {
+    const art = articleRef.current, inner = pagedInner(), ch = work?.chapters.find((c) => c.n === n);
+    if (!art || !inner || !ch) return 0;
+    const off = Math.max(0, Math.min(ch.text.length - 1, Math.floor(Math.min(1, Math.max(0, frac)) * ch.text.length)));
+    const parts = ch.text.split(/\n+/);
+    let pos = 0, idx = 0;
+    for (let i = 0; i < parts.length; i++) { const at = ch.text.indexOf(parts[i], pos); if (at <= off) idx = i; pos = at + parts[i].length; if (pos > off) break; }
+    const pe = art.querySelectorAll("p")[idx];
+    return pe ? pageOfEl(pe) : 0;
   }
   // mostra un elemento (risultato di ricerca, evidenziazione): a pagine salta alla sua pagina
   function showEl(el: Element | null) {
@@ -285,8 +299,11 @@ export default function Lettore() {
       const bot = immerse ? window.innerHeight : (botRef.current ? botRef.current.getBoundingClientRect().top : window.innerHeight);
       const top = art.getBoundingClientRect().top;
       art.style.height = Math.max(200, Math.floor(bot - top - 10)) + "px";
+      // il gap lo chiedo al CSS: il valore in rem dell'app non è mai abbastanza affidabile
+      const g = parseFloat(getComputedStyle(inner).columnGap);
+      if (g > 0) gapRef.current = g;
       inner.style.columnWidth = inner.clientWidth + "px";
-      inner.style.transform = "translateX(" + -(pgRef.current * (inner.clientWidth + PG_GAP)) + "px)";
+      inner.style.transform = "translateX(" + -(pgRef.current * (inner.clientWidth + gapRef.current)) + "px)";
       const total = pageTotal();
       const prev = tpRef.current;
       setTp(total);
@@ -299,7 +316,9 @@ export default function Lettore() {
     window.addEventListener("resize", onResize);
     (document as any).fonts?.ready?.then(() => { if (alive) measure(); });
     return () => { alive = false; window.removeEventListener("resize", onResize); };
-  }, [paged, state, n, look, size, immerse, open, pg]);
+    // anns e hl stanno qui perché cambiano il layout verticale (la nota del capitolo è un
+    // blocco nuovo in cima, i mark hanno padding): senza rimescolare, le pagine sfasano
+  }, [paged, state, n, look, size, immerse, open, pg, anns, hl]);
   // a pagine non c'è lo scroll: la barra della selezione si chiude girando pagina
   useEffect(() => { if (sel && paged) setSel(null); }, [pg]);
   // frecce e pagine su tastiera fisico (desktop)
@@ -322,10 +341,11 @@ export default function Lettore() {
     if (!d) return;
     const s = window.getSelection();
     if (s && !s.isCollapsed) return;
-    if ((ev.target as HTMLElement).closest("button, a, .rc-hl, blockquote")) return;
     const dx = ev.clientX - d.x, dy = ev.clientY - d.y, dt = Date.now() - d.t;
-    if (Math.abs(dx) > 48 && Math.abs(dx) > 2 * Math.abs(dy)) { turn(dx < 0 ? 1 : -1); return; }
+    // lo swipe passa anche sopra evidenziazioni e bottoni: è un gesto, non un tocco
+    if (Math.abs(dx) > 40 && Math.abs(dx) > 1.5 * Math.abs(dy)) { turn(dx < 0 ? 1 : -1); return; }
     if (Math.abs(dx) < 12 && Math.abs(dy) < 12 && dt < 400) {
+      if ((ev.target as HTMLElement).closest("button, a, .rc-hl, blockquote")) return;
       const r = articleRef.current?.getBoundingClientRect();
       if (!r) return;
       const rel = (ev.clientX - r.left) / Math.max(1, r.width);
@@ -379,7 +399,7 @@ export default function Lettore() {
       const el = articleRef.current;
       if (jump.find) { const m = el?.querySelector("mark"); if (m) { if (paged) setPg(pageOfEl(m)); else m.scrollIntoView({ block: "center" }); return; } }
       if (jump.y !== undefined && el) {
-        if (paged) { const total = pageTotal(); setPg(Math.max(0, Math.min(total - 1, Math.round(jump.y * total) - 1))); }
+        if (paged) setPg(pageOfChar(jump.y));
         else window.scrollTo(0, el.offsetTop + jump.y * el.offsetHeight - 80);
         return;
       }
@@ -520,7 +540,7 @@ export default function Lettore() {
     if (a.kind === "note") { if (a.chapter !== n) go(a.chapter); return; }
     if (a.chapter === n) { showEl(document.getElementById("ann-" + a.id)); return; }
     go(a.chapter);
-    setTimeout(() => { showEl(document.getElementById("ann-" + a.id)); }, 90);
+    setTimeout(() => { showEl(document.getElementById("ann-" + a.id)); }, 160);
   }
   async function esportaAnn() {
     if (!work) return;
@@ -737,7 +757,7 @@ export default function Lettore() {
           <button onClick={() => go(maxRead)} className="btn btn-text btn-sm shrink-0">{t("Vai al {n}", { n: maxRead })}</button>
         </div>
       )}
-      <article ref={articleRef} onMouseUp={() => setTimeout(selEnd, 50)} onTouchEnd={() => setTimeout(selEnd, 400)} onPointerDown={pgDown} onPointerUp={pgUp} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""} ${paged ? "overflow-hidden" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
+      <article ref={articleRef} onMouseUp={() => setTimeout(selEnd, 50)} onTouchEnd={() => setTimeout(selEnd, 400)} onPointerDown={pgDown} onPointerUp={pgUp} onPointerCancel={() => { downRef.current = null; }} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""} ${paged ? "overflow-hidden rc-paged-host" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
         {/* in modalità a pagine questo contenitore scorre in colonne (una per pagina) */}
         <div className={paged ? "rc-paged" : ""}>
         <h2 className="text-[1.9rem] font-bold leading-tight" style={{ fontFamily: FONTS[look.font].stack }}>{chapter.title}</h2>
