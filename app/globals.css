@@ -193,3 +193,12 @@
 @keyframes breathe { from { scale: .85; } to { scale: 1.08; } }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+
+/* Annotazioni: i cinque colori delle evidenziazioni (reggono su chiaro, scuro, seppia e salvia) */
+.rc-hl { border-radius: 4px; padding: 0 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; cursor: pointer; }
+.rc-hl-0 { background: rgb(255 214 10 / .45); }
+.rc-hl-1 { background: rgb(0 191 102 / .32); }
+.rc-hl-2 { background: rgb(41 171 246 / .32); }
+.rc-hl-3 { background: rgb(240 98 146 / .32); }
+.rc-hl-4 { background: rgb(158 106 226 / .32); }
+.rc-hl-note { text-decoration: underline dotted 2px; text-underline-offset: 3px; }

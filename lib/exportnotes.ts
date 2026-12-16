@@ -1,5 +1,6 @@
 import type { Work, BookMeta } from "./library";
 import type { Bookmark } from "./bookmarks";
+import type { Ann } from "./annotations";
 import type { MemStore } from "./memory";
 import { t } from "./i18n";
 
@@ -48,6 +49,22 @@ export function memoriaMarkdown(w: Work | BookMeta, mem: MemStore, current: numb
     sec(t("Oggetti"), c.oggetti || []);
     if ((c.eventi || []).length) { out.push(""); out.push("**" + t("Eventi") + ":**"); for (const e of c.eventi) out.push("- " + e); }
     if ((c.misteri || []).length) { out.push(""); out.push("**" + t("Misteri") + ":**"); for (const m of c.misteri) out.push("- " + m); }
+  }
+  out.push("");
+  out.push("_" + t("Esportato da ReAIding Companion") + "_");
+  return out.join("\n");
+}
+
+// Annotazioni di un libro (evidenziazioni e note) in Markdown
+export function annotationsMarkdown(w: Work | BookMeta, list: Ann[]): string {
+  const out: string[] = [];
+  header(w, out);
+  out.push("## " + t("Annotazioni"));
+  out.push("");
+  if (!list.length) out.push(t("Nessuna annotazione. Seleziona una frase nel testo per evidenziarla o aggiungere una nota."));
+  for (const a of list) {
+    if (a.kind === "note") { out.push("- " + t("Cap. {n}", { n: a.chapter }) + " \u00b7 " + t("Nota del capitolo") + ": " + a.note); continue; }
+    out.push("- " + t("Cap. {n}", { n: a.chapter }) + ": " + "\u201c" + a.quote + "\u201d" + (a.note ? " \u00b7 " + a.note : ""));
   }
   out.push("");
   out.push("_" + t("Esportato da ReAIding Companion") + "_");
