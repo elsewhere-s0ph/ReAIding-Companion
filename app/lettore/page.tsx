@@ -90,7 +90,7 @@ export default function Lettore() {
   const [paged, setPaged] = useState(false); // true = sfoglia a pagine (colonne orizzontali), false = scorrimento
   const [pg, setPg] = useState(0);           // pagina corrente del capitolo (0-based)
   const [tp, setTp] = useState(1);           // pagine totali del capitolo corrente
-  const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean }>({ tick: 0 });
+  const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean; ann?: string }>({ tick: 0 });
   const [anns, setAnns] = useState<Ann[]>([]);
   const [sel, setSel] = useState<{ start: number; end: number; quote: string; x: number; y: number } | null>(null);
   const [edit, setEdit] = useState<Ann | null>(null);
@@ -403,6 +403,15 @@ export default function Lettore() {
         else window.scrollTo(0, el.offsetTop + jump.y * el.offsetHeight - 80);
         return;
       }
+      // salto a un'annotazione di un altro capitolo: l'atterraggio avviene QUI, nello
+      // stesso rAF del cambio capitolo (un solo proprietario del posizionamento). Prima
+      // goToAnn usava un setTimeout a 160 ms: su capitoli pesanti da impaginare (font e
+      // interlinea grandi = più colonne) questo rAF arrivava dopo il timeout e il suo
+      // setPg(0) cancellava l'atterraggio già avvenuto.
+      if (jump.ann) {
+        const a = document.getElementById("ann-" + jump.ann);
+        if (a) { if (paged) setPg(pageOfEl(a)); else a.scrollIntoView({ block: "center" }); return; }
+      }
       if (paged) { if (landEndRef.current) { landEndRef.current = false; setPg(pageTotal() - 1); } else setPg(0); }
       else window.scrollTo(0, 0);
     });
@@ -446,7 +455,7 @@ export default function Lettore() {
     });
   }, [chapter, hl, anns, n]);
 
-  function go(next: number, to?: { y?: number; find?: boolean }) {
+  function go(next: number, to?: { y?: number; find?: boolean; ann?: string }) {
     if (!work || next < 1 || next > work.chapters.length) return;
     if (next > maxRead + 1 && !window.confirm(t("Stai saltando avanti al capitolo {next}.\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {next}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nVuoi continuare?", { next }))) return;
     const forward = next > n, wid = work.id;
@@ -539,8 +548,9 @@ export default function Lettore() {
     setPanel(null);
     if (a.kind === "note") { if (a.chapter !== n) go(a.chapter); return; }
     if (a.chapter === n) { showEl(document.getElementById("ann-" + a.id)); return; }
-    go(a.chapter);
-    setTimeout(() => { showEl(document.getElementById("ann-" + a.id)); }, 160);
+    // l'atterraggio lo fa l'effetto jump nel rAF: niente setTimeout che gareggia col
+    // setPg(0) del cambio capitolo (su capitoli lunghi perdeva la gara)
+    go(a.chapter, { ann: a.id });
   }
   async function esportaAnn() {
     if (!work) return;
