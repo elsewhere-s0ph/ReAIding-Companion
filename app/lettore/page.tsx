@@ -403,7 +403,7 @@ export default function Lettore() {
     if (end - start < 2 || start < 0) { setSel(null); return; }
     const rect = r.getBoundingClientRect();
     const w = 232;
-    setSel({ start, end, quote: r.toString().replace(/\s+/g, " ").trim().slice(0, 300), x: Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), Math.max(8, window.innerWidth - 8 - w)), const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+    const coarse = typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
     const touchY = Math.min(rect.bottom + 12, Math.max(8, window.innerHeight - 60));
     setSel({ start, end, quote: r.toString().replace(/\s+/g, " ").trim().slice(0, 300), x: Math.min(Math.max(8, rect.left + rect.width / 2 - w / 2), Math.max(8, window.innerWidth - 8 - w)), y: coarse ? touchY : rect.top > 64 ? rect.top - 52 : rect.bottom + 10 });
   }
