@@ -280,7 +280,7 @@ export default function Lettore() {
         </div>
       ) : (
       <TopBar title={work.title} sub={t("Capitolo {n} di {total}", { n, total }) + " · " + prog} back="/libreria" backLabel={t("Libreria")}
-        actions={<div className="flex basis-full items-center justify-end gap-1 sm:basis-auto">
+        actions={<div className="flex basis-full flex-wrap items-center justify-center gap-1 sm:basis-auto">
           <button onClick={toggleImmerse} aria-label={t("Modalità a tutto schermo")} aria-pressed={immerse} className="icon-btn"><Icon name="eye" /></button>
           <button onClick={() => toggle("find")} aria-label={t("Cerca nel libro")} aria-expanded={panel === "find"} className="icon-btn"><Icon name="search" /></button>
           <button onClick={() => toggle("bm")} aria-label={t("Segnalibri")} aria-expanded={panel === "bm"} className="icon-btn"><Icon name="bookmark" /></button>

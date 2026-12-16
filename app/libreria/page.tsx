@@ -57,7 +57,7 @@ export default function Libreria() {
               <div className="flex items-center justify-between gap-2 border-t border-outline-variant pt-2 md:pt-3">
                 <label className="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[13px]">
                   <Icon name="shield" className="h-4 w-4 shrink-0 text-primary" />
-                  <span className="text-on-surface-variant">{t("Spoiler Shield: letto fino al cap.")}</span>
+                  <span className="min-w-0 truncate text-on-surface-variant">{t("Spoiler Shield: letto fino al cap.")}</span>
                   <select value={Math.min(w.maxRead, w.chapterCount)} onChange={(e) => setRead(w, Number(e.target.value))} className="select min-h-[40px] py-1">
                     {Array.from({ length: w.chapterCount }, (_, i) => <option key={i + 1} value={i + 1}>{i + 1}</option>)}
                   </select>
