@@ -26,6 +26,14 @@ public class MainActivity extends BridgeActivity {
     registerPlugin(SelfUpdatePlugin.class);
     registerPlugin(DownloadsPlugin.class);
     super.onCreate(savedInstanceState);
+    // Zoom (pinch e doppio tap) disattivato: alcuni WebView Samsung permettono lo zoom
+    // ignorando il meta viewport, e una visual viewport zoomata sposta le barre fisse.
+    if (this.bridge != null && this.bridge.getWebView() != null) {
+      android.webkit.WebSettings ws = this.bridge.getWebView().getSettings();
+      ws.setSupportZoom(false);
+      ws.setBuiltInZoomControls(false);
+      ws.setDisplayZoomControls(false);
+    }
     handleUpdateIntent(getIntent());
   }
 
