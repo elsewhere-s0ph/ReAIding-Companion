@@ -90,6 +90,7 @@ export default function Lettore() {
   const [paged, setPaged] = useState(false); // true = sfoglia a pagine (colonne orizzontali), false = scorrimento
   const [pg, setPg] = useState(0);           // pagina corrente del capitolo (0-based)
   const [tp, setTp] = useState(1);           // pagine totali del capitolo corrente
+  const [chapFrac, setChapFrac] = useState(0); // frazione del capitolo che stai leggendo (0-1): alimenta la percentuale del libro
   const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean; ann?: string }>({ tick: 0 });
   const [anns, setAnns] = useState<Ann[]>([]);
   const [sel, setSel] = useState<{ start: number; end: number; quote: string; x: number; y: number } | null>(null);
@@ -100,6 +101,7 @@ export default function Lettore() {
   const botRef = useRef<HTMLDivElement>(null);     // barra in basso: misura lo spazio utile della pagina
   const landEndRef = useRef(false);                // tornando al capitolo precedente, atterra all'ultima pagina
   const landFracRef = useRef<number | null>(null); // frazione di capitolo da ritrovare quando si passa a pagine
+  const landElRef = useRef<Element | null>(null);  // paragrafo visibile al passaggio a pagine: atterra sulla sua pagina
   const fracRef = useRef(0);                       // frazione raggiunta: non perde il punto quando cambia il layout (0 = in cima al capitolo all'apertura, come nello scorrimento)
   const pgRef = useRef(0); pgRef.current = pg;      // valori freschi anche dentro rAF e setTimeout
   const tpRef = useRef(1); tpRef.current = tp;
@@ -161,13 +163,17 @@ export default function Lettore() {
       // nello scorrimento è la posizione della finestra, come i segnalibri
       const y = paged ? Math.min(1, (pg + 1) / Math.max(1, tp)) : Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
       savePos(wid, cn, Math.floor(y * ch.text.length));
+      setChapFrac(y); // la percentuale del libro segue la stessa frazione dello Shield
     };
     // al cambio capitolo (o al primo avvio) niente salvataggio immediato: la frazione
     // del capitolo appena lasciato finirebbe nello Shield di quello nuovo. Il primo
     // giro di pagina dopo l'atterraggio salva il valore giusto.
     const freshCh = posNRef.current !== cn; posNRef.current = cn;
+    if (freshCh) setChapFrac(0); // capitolo appena aperto: la percentuale riparte dalla cima finché non ti muovi
     if (paged && !freshCh) save();
     else {
+      // arrivi a metà capitolo dal cambio di modalità a pagine: la posizione è già quella giusta
+      if (!paged && !freshCh) save();
       const onScroll = () => { if (timer) clearTimeout(timer); timer = setTimeout(save, 700); };
       window.addEventListener("scroll", onScroll, { passive: true });
       cleanupScroll = () => window.removeEventListener("scroll", onScroll);
@@ -292,14 +298,42 @@ export default function Lettore() {
   function togglePaged(on: boolean) {
     const art = articleRef.current, inner = pagedInner();
     if (on && art && !paged) {
-      // passa a pagine restando dove sei: la frazione di capitolo si ritrova dopo la misura
-      landFracRef.current = Math.min(1, Math.max(0, (window.scrollY - art.offsetTop + 80) / Math.max(1, art.offsetHeight)));
+      // passa a pagine restando dove sei: si riparte dal primo paragrafo visibile, col
+      // modello a caratteri (come i segnalibri): le pagine non sono piene tutte uguali
+      // e la frazione uniforme sui pixel atterrava "un po' più in là"
+      const ch = work?.chapters.find((c) => c.n === n);
+      let f: number | null = null;
+      if (ch) {
+        const parts = ch.text.split(/\n+/);
+        const ps = art.querySelectorAll("p");
+        let pos = 0;
+        for (let i = 0; i < ps.length && i < parts.length; i++) {
+          const at = ch.text.indexOf(parts[i], pos);
+          if (ps[i].getBoundingClientRect().bottom > 90) { landElRef.current = ps[i]; f = Math.min(1, Math.max(0, at / Math.max(1, ch.text.length))); break; }
+          pos = at + parts[i].length;
+        }
+      }
+      landFracRef.current = f !== null ? f : Math.min(1, Math.max(0, (window.scrollY - art.offsetTop + 80) / Math.max(1, art.offsetHeight)));
       setPg(0);
     } else if (!on && paged && art) {
-      const f = Math.min(1, (pg + 1) / Math.max(1, tp));
+      // passa a scorrimento restando dove sei: finché le colonne sono ancora dipinte,
+      // trova il paragrafo in cima alla pagina corrente (se la pagina inizia a metà
+      // paragrafo atterra all'inizio di quello: mai oltre il punto che stai leggendo),
+      // poi smonta le colonne e ci arriva con lo scorrimento
+      const ps = art.querySelectorAll("p");
+      let best: Element | null = null, prev: Element | null = null;
+      for (let i = 0; i < ps.length; i++) {
+        const pe = ps[i];
+        if (pageOfEl(pe) >= pg) { best = pe; break; }
+        prev = pe;
+      }
+      if (best && pageOfEl(best) > pg) best = prev ?? best; // la cima della pagina è la coda del paragrafo prima
+      if (!best) best = prev; // pagina di soli controlli: atterra all'ultimo paragrafo
       art.style.height = "";
       if (inner) { inner.style.columnWidth = ""; inner.style.transform = ""; }
-      window.scrollTo(0, art.offsetTop + f * art.offsetHeight - 80);
+      if (pg === 0) window.scrollTo(0, Math.max(0, art.offsetTop - 80));
+      else if (best) window.scrollTo(0, best.getBoundingClientRect().top + window.scrollY - 80);
+      else window.scrollTo(0, art.offsetTop + (pg / Math.max(1, tp)) * art.offsetHeight - 80);
     }
     setPaged(on);
     try { localStorage.setItem("rc_rmode", on ? "pages" : "scroll"); } catch { /* ignora */ }
@@ -338,7 +372,10 @@ export default function Lettore() {
       // riscritta con la pagina di prima e la lettura scivolava indietro a ogni tick.
       if (landFracRef.current !== null) {
         const f = landFracRef.current; landFracRef.current = null;
-        const target = Math.max(0, Math.min(total - 1, Math.round(f * total) - 1));
+        // atterra sulla pagina del paragrafo che stavi leggendo (modello a caratteri):
+        // le colonne non sono piene tutte uguali e la frazione uniforme sfasava
+        const target = landElRef.current && art.contains(landElRef.current) ? pageOfEl(landElRef.current) : pageOfChar(f);
+        landElRef.current = null;
         setPg(target); pgRef.current = target;
         fracRef.current = Math.min(1, (target + 1) / Math.max(1, total));
       } else if (total !== tpRef.current) {
@@ -660,9 +697,12 @@ export default function Lettore() {
 
   const total = work.chapters.length;
   // Avanzamento vero del libro: percentuale sui caratteri e stima del tempo che resta,
-  // calibrata sulla velocità di lettura misurata dalle statistiche
-  let charsRead = 0, charsTotal = 0;
-  for (const c of work.chapters) { charsTotal += (c.text || "").length; if (c.n <= maxRead) charsRead += (c.text || "").length; }
+  // calibrata sulla velocità di lettura misurata dalle statistiche. Conta i capitoli
+  // rimasti indietro per intero più la FRAZIONE di quello che stai leggendo: così la
+  // percentuale cammina di pari passo con le pagine e non scatta a inizio capitolo.
+  let charsBefore = 0, charsTotal = 0;
+  for (const c of work.chapters) { charsTotal += (c.text || "").length; if (c.n < n) charsBefore += (c.text || "").length; }
+  const charsRead = charsBefore + Math.min(1, Math.max(0, chapFrac)) * (chapter ? chapter.text.length : 0);
   const pct = Math.min(100, Math.round((charsRead / Math.max(1, charsTotal)) * 100));
   const rem = bookSecs >= 60 && charsRead > 0 ? Math.round(((charsTotal - charsRead) * bookSecs) / charsRead) : 0;
   const fmtDur = (s: number) => { const h = Math.floor(s / 3600); const m = Math.round((s % 3600) / 60); return h <= 0 ? m + " min" : m > 0 ? h + " h " + m + " min" : h + " h"; };
@@ -686,7 +726,7 @@ export default function Lettore() {
           <Link href={`/memoria?id=${work.id}`} aria-label={t("Memoria narrativa")} className="icon-btn"><Icon name="bulb" /></Link>
         </div>} />
       )}
-      {!immerse && <div className="progress -mx-4 rounded-none md:-mx-8" role="progressbar" aria-label={t("Avanzamento nel libro")} aria-valuenow={n} aria-valuemin={1} aria-valuemax={total}><span style={{ width: `${(n / total) * 100}%` }} /></div>}
+      {!immerse && <div className="progress -mx-4 rounded-none md:-mx-8" role="progressbar" aria-label={t("Avanzamento nel libro")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${(charsRead / Math.max(1, charsTotal)) * 100}%` }} /></div>}
 
       {sel && !edit && (
         <div className="fixed z-50 flex items-center gap-1 rounded-full bg-surface-high px-2 py-1.5 shadow-[0_6px_24px_rgb(0_0_0/0.25)]" style={{ left: sel.x, top: sel.y }} role="toolbar" aria-label={t("Annotazioni")}>
