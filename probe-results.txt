@@ -34,15 +34,15 @@ https://nextjs.org/telemetry
 Route (app)                              Size     First Load JS
 ┌ ○ /                                    10.6 kB         138 kB
 ├ ○ /_not-found                          873 B          88.4 kB
-├ ○ /aggiungi-file                       84.9 kB         203 kB
+├ ○ /aggiungi-file                       84.9 kB         204 kB
 ├ ○ /aiuto                               884 B           124 kB
 ├ ○ /backup                              7.05 kB         139 kB
 ├ ○ /cerca                               2.78 kB         121 kB
 ├ ○ /chat                                912 B           138 kB
 ├ ○ /condizioni                          3.04 kB         122 kB
 ├ ○ /domande                             4.53 kB         132 kB
-├ ○ /impostazioni                        8.73 kB         141 kB
-├ ○ /lettore                             13.9 kB         151 kB
+├ ○ /impostazioni                        8.79 kB         141 kB
+├ ○ /lettore                             14.1 kB         152 kB
 ├ ○ /libreria                            3.66 kB         122 kB
 ├ ○ /memoria                             10 kB           138 kB
 ├ ○ /privacy                             5.07 kB         124 kB
