@@ -36,7 +36,7 @@
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root:not([data-theme="light"]):not([data-theme="eink"]) {
     --c-surface: 11 21 23;
     --c-surface-lowest: 6 15 17;
     --c-surface-low: 16 28 30;
@@ -66,7 +66,7 @@
     color-scheme: dark;
   }
 }
-/* Tema scelto a mano in Info e aggiornamenti (Chiaro / Scuro); "Auto" segue il telefono */
+/* Tema scelto a mano in Info e aggiornamenti (Chiaro / Scuro / Carta E-Ink); "Auto" segue il telefono */
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] {
   --c-surface: 11 21 23;
@@ -96,6 +96,39 @@
   --c-inverse-surface: 222 237 238;
   --c-inverse-on-surface: 28 42 44;
   color-scheme: dark;
+}
+
+/* Tema "Carta E-Ink" per i lettori e-ink (BOOX, Tolino, Meebook, Likebook, Hisense...):
+   monocromo ad alto contrasto, gli stati li portano testo e forma invece che il colore.
+   Il pannello e-ink non ama le animazioni (ghosting): il tema le spegne, vedi il fondo del file. */
+:root[data-theme="eink"] {
+  --c-surface: 255 255 255;
+  --c-surface-lowest: 250 250 250;
+  --c-surface-low: 240 240 240;
+  --c-surface-container: 232 232 232;
+  --c-surface-high: 221 221 221;
+  --c-surface-highest: 204 204 204;
+  --c-on-surface: 16 16 16;
+  --c-on-surface-variant: 64 64 64;
+  --c-primary: 16 16 16;
+  --c-on-primary: 255 255 255;
+  --c-primary-container: 216 216 216;
+  --c-on-primary-container: 16 16 16;
+  --c-secondary: 64 64 64;
+  --c-secondary-container: 232 232 232;
+  --c-on-secondary-container: 16 16 16;
+  --c-tertiary: 42 42 42;
+  --c-on-tertiary: 255 255 255;
+  --c-tertiary-container: 204 204 204;
+  --c-on-tertiary-container: 16 16 16;
+  --c-outline: 110 110 110;
+  --c-outline-variant: 192 192 192;
+  --c-error: 16 16 16;
+  --c-error-container: 232 232 232;
+  --c-on-error-container: 16 16 16;
+  --c-inverse-surface: 16 16 16;
+  --c-inverse-on-surface: 255 255 255;
+  color-scheme: light;
 }
 
 @layer base {
@@ -193,6 +226,13 @@
 @keyframes breathe { from { scale: .85; } to { scale: 1.08; } }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; scroll-behavior: auto !important; } }
+
+/* Carta E-Ink: sul pannello e-ink ogni redraw inutile è ghosting. Stessa coperta del
+   riduci-movimento, più blur e ombre spenti (costosi e sporchi sul monocromo):
+   le card e la barra di navigazione prendono un bordo netto al posto dell'ombra. */
+[data-theme="eink"] * { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+[data-theme="eink"] * { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; box-shadow: none !important; }
+[data-theme="eink"] .card, [data-theme="eink"] .float-bar { border: 1px solid rgb(var(--c-outline-variant)); }
 
 /* Annotazioni: i cinque colori delle evidenziazioni (reggono su chiaro, scuro, seppia e salvia) */
 .rc-hl { border-radius: 4px; padding: 0 2px; box-decoration-break: clone; -webkit-box-decoration-break: clone; cursor: pointer; }

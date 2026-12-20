@@ -151,6 +151,7 @@ export const EN: Record<string, string> = {
   "Tema": "Theme",
   "Chiaro": "Light",
   "Scuro": "Dark",
+  "Carta E-Ink": "Paper (E-Ink)",
   "Aggiornamenti": "Updates",
   "L'app si aggiorna da sola: quando c'è una versione nuova compare un avviso con il pulsante Aggiorna. Qui puoi controllare subito.": "The app updates itself: when a new version is available a notice with an Update button appears. Here you can check right away.",
   "Controllo...": "Checking...",

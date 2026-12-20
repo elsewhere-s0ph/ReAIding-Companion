@@ -41,7 +41,7 @@ export async function importSettings(file: File): Promise<{ ok: boolean; text: s
   if (!d || d.app !== TAG || !d.settings) return { ok: false, text: t("Questo non sembra un file di impostazioni di reAIding companion.") };
   const s = d.settings;
   if (s.lang === "auto" || s.lang === "it" || s.lang === "en") chooseLang(s.lang);
-  if (s.theme === "auto" || s.theme === "light" || s.theme === "dark") setThemePref(s.theme as ThemePref);
+  if (s.theme === "auto" || s.theme === "light" || s.theme === "dark" || s.theme === "eink") setThemePref(s.theme as ThemePref);
   if (s.reader && typeof s.reader === "object") wr("rc_reader", JSON.stringify(s.reader));
   if (s.looks && typeof s.looks === "object") {
     for (const [id, lk] of Object.entries(s.looks)) {
