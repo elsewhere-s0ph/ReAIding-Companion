@@ -117,7 +117,7 @@ export default function Lettore() {
   useEffect(() => {
     if (memRunRef.current && !autoMem.running && !autoMem.error && autoMem.done > 0) {
       setMemDone(autoMem.done);
-      const id = setTimeout(() => setMemDone(null), 6000);
+      const id = setTimeout(() => setMemDone(null), 2500);
       memRunRef.current = autoMem.running;
       return () => clearTimeout(id);
     }
@@ -883,11 +883,11 @@ export default function Lettore() {
       {((autoMem.running && autoMem.chapter > 0) || autoMem.error || memDone !== null) && (pillTop !== null || pillBottom !== null) && (
         <div role="status" onClick={() => { if (autoMem.error) dismissAutoMemError(); }} style={pillTop !== null ? { top: pillTop } : { bottom: pillBottom ?? 86 }} className={`fixed left-1/2 z-40 mx-3 flex max-w-[min(68ch,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-full bg-surface-container/95 px-3 py-1 text-xs text-on-surface-variant shadow-[0_6px_28px_rgb(0_0_0/0.25)] backdrop-blur${autoMem.error ? " cursor-pointer" : ""}`}>
           {autoMem.error ? (
-            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0">{t("Aggiornamento automatico della memoria sospeso: {e} Riprovo al prossimo capitolo; puoi anche usare il pulsante in Memoria.", { e: autoMem.error })}</span></>
+            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{t("Analisi automatica sospesa: {e}", { e: autoMem.error })}</span></>
           ) : autoMem.running ? (
-            rateWait > 0 ? <span className="min-w-0">{t("Limite di richieste al minuto raggiunto: riprendo tra {s} s.", { s: rateWait })}</span> : <><Icon name="shield" className="h-4 w-4 shrink-0 animate-pulse" /><span className="min-w-0">{t("L'AI sta analizzando il capitolo {n} per aggiornare lo Spoiler Shield...", { n: autoMem.chapter })}</span></>
+            rateWait > 0 ? <span className="min-w-0 truncate">{t("Limite API: riprendo tra {s} s.", { s: rateWait })}</span> : <><Icon name="shield" className="h-4 w-4 shrink-0 animate-pulse" /><span className="min-w-0 truncate">{t("Analisi del capitolo {n} in corso...", { n: autoMem.chapter })}</span></>
           ) : (
-            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0">{t("Memoria aggiornata fino al capitolo {n}.", { n: memDone ?? 0 })}</span></>
+            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{t("Memoria aggiornata fino al capitolo {n}.", { n: memDone ?? 0 })}</span></>
           )}
         </div>
       )}
