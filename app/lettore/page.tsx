@@ -762,7 +762,7 @@ export default function Lettore() {
           <Link href={`/memoria?id=${work.id}`} aria-label={t("Memoria narrativa")} className="icon-btn"><Icon name="bulb" /></Link>
         </div>} />
       )}
-      {!immerse && <div className="progress -mx-4 rounded-none md:-mx-8" role="progressbar" aria-label={t("Avanzamento nel libro")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${(charsRead / Math.max(1, charsTotal)) * 100}%` }} /></div>}
+      {!immerse && <div className="progress -mx-4 w-[calc(100%+2rem)] rounded-none md:-mx-8 md:w-[calc(100%+4rem)]" role="progressbar" aria-label={t("Avanzamento nel libro")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${(charsRead / Math.max(1, charsTotal)) * 100}%` }} /></div>}
 
       {sel && !edit && (
         <div className="fixed z-50 flex items-center gap-1 rounded-full bg-surface-high px-2 py-1.5 shadow-[0_6px_24px_rgb(0_0_0/0.25)]" style={{ left: sel.x, top: sel.y }} role="toolbar" aria-label={t("Annotazioni")}>
@@ -881,7 +881,7 @@ export default function Lettore() {
       )}
 
       {((autoMem.running && autoMem.chapter > 0) || autoMem.error || memDone !== null) && (pillTop !== null || pillBottom !== null) && (
-        <div role="status" onClick={() => { if (autoMem.error) dismissAutoMemError(); }} style={pillTop !== null ? { top: pillTop } : { bottom: pillBottom ?? 86 }} className={`fixed left-1/2 z-40 mx-3 flex max-w-[min(68ch,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-full bg-surface-container/95 px-3 py-1 text-xs text-on-surface-variant shadow-[0_6px_28px_rgb(0_0_0/0.25)] backdrop-blur${autoMem.error ? " cursor-pointer" : ""}`}>
+        <div role="status" onClick={() => { if (autoMem.error) dismissAutoMemError(); }} style={pillTop !== null ? { top: pillTop } : { bottom: pillBottom ?? 86 }} className={`fixed left-1/2 z-40 flex max-w-[min(68ch,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-full bg-surface-container/95 px-3 py-1 text-xs text-on-surface-variant shadow-[0_6px_28px_rgb(0_0_0/0.25)] backdrop-blur${autoMem.error ? " cursor-pointer" : ""}`}>
           {autoMem.error ? (
             <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{t("Analisi automatica sospesa: {e}", { e: autoMem.error })}</span></>
           ) : autoMem.running ? (
