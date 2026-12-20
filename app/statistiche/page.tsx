@@ -5,7 +5,7 @@ import { listBooks, type BookMeta } from "@/lib/library";
 import { byBook, byDay, clearStats, dayKey, loadStats, longestStreak, streakAlive, totalSeconds, type Stats } from "@/lib/stats";
 import Cover from "../copertina";
 import { Empty, Icon, TopBar, Wavy } from "../ui";
-import { t } from "@/lib/i18n";
+import { numLocale, t } from "@/lib/i18n";
 
 // Tempo di lettura in forma compatta: "45 min", "3 h 20 min"
 const fmt = (secs: number) => {
@@ -14,7 +14,7 @@ const fmt = (secs: number) => {
   if (h <= 0) return m + " min";
   return m > 0 ? h + " h " + m + " min" : h + " h";
 };
-const WD = ["D", "L", "M", "M", "G", "V", "S"];
+const WD_IT = ["D", "L", "M", "M", "G", "V", "S"]; // ripiego se Intl non fosse disponibile
 
 export default function Statistiche() {
   const [stats, setStats] = useState<Stats | null>(null);
@@ -23,15 +23,21 @@ export default function Statistiche() {
   useEffect(() => { loadStats().then(setStats); listBooks().then(setBooks); }, []);
 
   const days = useMemo(() => (stats ? byDay(stats) : {}), [stats]);
+  // Iniziali dei giorni della settimana nella lingua dell'app (it: D L M M G V S · en: S M T W T F S).
+  // L'1 gennaio 2023 era domenica: i sette giorni che seguono coprono lun..sab nell'ordine di getDay().
+  // L'app si ricostruisce al cambio lingua, quindi la memo a montaggio basta.
+  const wd = useMemo(() => Array.from({ length: 7 }, (_, i) => {
+    try { return new Intl.DateTimeFormat(numLocale(), { weekday: "narrow" }).format(new Date(2023, 0, i + 1)); } catch { return WD_IT[i]; }
+  }), []);
   const rows = useMemo(() => {
     const out: { key: string; label: string; secs: number }[] = [];
     const now = new Date();
     for (let i = 13; i >= 0; i--) {
       const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-      out.push({ key: dayKey(d), label: WD[d.getDay()], secs: days[dayKey(d)] || 0 });
+      out.push({ key: dayKey(d), label: wd[d.getDay()], secs: days[dayKey(d)] || 0 });
     }
     return out;
-  }, [days]);
+  }, [days, wd]);
   const max = Math.max(60, ...rows.map((r) => r.secs));
   const perBook = useMemo(() => (stats ? byBook(stats) : {}), [stats]);
   const readBooks = useMemo(() => {
