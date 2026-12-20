@@ -8,7 +8,7 @@ import { Empty, Icon, TopBar } from "../ui";
 import { loadBm, markDeleted, newBm, saveBm, visibleBm, type Bookmark } from "@/lib/bookmarks";
 import { loadAnn, saveAnn, visibleAnn, newHl, newNote, markDeleted as markAnnDeleted, type Ann } from "@/lib/annotations";
 import { useRateWait } from "@/lib/ratewait";
-import { autoMemOn, autoUpdateMemory, useAutoMemStatus } from "@/lib/automem";
+import { autoMemOn, autoUpdateMemory, dismissAutoMemError, useAutoMemStatus } from "@/lib/automem";
 import { addReadTime, loadStats } from "@/lib/stats";
 import { savePos } from "@/lib/position";
 import { getSearches, pushSearch } from "@/lib/searchhist";
@@ -123,6 +123,29 @@ export default function Lettore() {
     }
     memRunRef.current = autoMem.running;
   }, [autoMem.running, autoMem.error, autoMem.done]);
+
+  // Dove sta l'avviso dell'automem: agganciato nel margine SOPRA l'articolo finché la
+  // cima del capitolo è in vista (mai sopra le righe del libro), snackbar in basso
+  // quando hai già scorso oltre. A pagine non c'è scroll: resta sempre agganciato.
+  const [pillTop, setPillTop] = useState<number | null>(null);
+  const [pillBottom, setPillBottom] = useState<number | null>(null);
+  useEffect(() => {
+    const visible = (autoMem.running && autoMem.chapter > 0) || !!autoMem.error || memDone !== null;
+    if (!visible) { setPillTop(null); setPillBottom(null); return; }
+    let raf = 0;
+    const place = () => {
+      raf = 0;
+      const art = articleRef.current;
+      const top = art ? art.getBoundingClientRect().top : 0;
+      if (art && top >= 100) { setPillTop(Math.max(6, top - 34)); setPillBottom(null); }
+      else { setPillTop(null); setPillBottom(immerse ? 12 : 86); }
+    };
+    place();
+    const onMove = () => { if (!raf) raf = requestAnimationFrame(place); };
+    window.addEventListener("scroll", onMove, { passive: true });
+    window.addEventListener("resize", onMove);
+    return () => { if (raf) cancelAnimationFrame(raf); window.removeEventListener("scroll", onMove); window.removeEventListener("resize", onMove); };
+  }, [autoMem.running, autoMem.chapter, autoMem.error, memDone, immerse]);
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id");
@@ -857,8 +880,8 @@ export default function Lettore() {
         </>
       )}
 
-      {((autoMem.running && autoMem.chapter > 0) || autoMem.error || memDone !== null) && (
-        <div role="status" className="fixed left-1/2 top-[84px] z-40 mx-3 flex max-w-[min(68ch,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-full bg-surface-container/95 px-4 py-2 text-sm text-on-surface-variant shadow-[0_6px_28px_rgb(0_0_0/0.25)] backdrop-blur">
+      {((autoMem.running && autoMem.chapter > 0) || autoMem.error || memDone !== null) && (pillTop !== null || pillBottom !== null) && (
+        <div role="status" onClick={() => { if (autoMem.error) dismissAutoMemError(); }} style={pillTop !== null ? { top: pillTop } : { bottom: pillBottom ?? 86 }} className={`fixed left-1/2 z-40 mx-3 flex max-w-[min(68ch,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-full bg-surface-container/95 px-3 py-1 text-xs text-on-surface-variant shadow-[0_6px_28px_rgb(0_0_0/0.25)] backdrop-blur${autoMem.error ? " cursor-pointer" : ""}`}>
           {autoMem.error ? (
             <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0">{t("Aggiornamento automatico della memoria sospeso: {e} Riprovo al prossimo capitolo; puoi anche usare il pulsante in Memoria.", { e: autoMem.error })}</span></>
           ) : autoMem.running ? (
