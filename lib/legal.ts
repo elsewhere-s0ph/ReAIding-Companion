@@ -1,12 +1,15 @@
 // Dati che compaiono nelle pagine Privacy e Condizioni. Modificali qui.
 import pkg from "../package.json";
 
-export const LEGAL_UPDATED = "20 ottobre 2026";
-export const LEGAL_UPDATED_EN = "20 October 2026";
-// Nome di chi pubblica l'app (titolare). Se lo lasci vuoto compare "lo sviluppatore dell'app".
-export const PUBLISHER = "s0ph";
+export const LEGAL_UPDATED = "20 dicembre 2026";
+export const LEGAL_UPDATED_EN = "20 December 2026";
+// Nome di chi pubblica l'app, usato nei testi di Privacy e Condizioni. Se lo lasci vuoto compare "lo sviluppatore dell'app".
+export const PUBLISHER = "Little Elsewhere";
+// Titolare del trattamento completo (sezione "Chi è il titolare" della Privacy)
+export const PUBLISHER_NAME = "Michele Giannini";
+export const PUBLISHER_ADDRESS = "Via Galvani 8, Lancenigo";
 // Email per le richieste sulla privacy. Se vuota, si rimanda alla pagina Issues del progetto su GitHub.
-export const CONTACT_EMAIL = "flynnsarcadeproject@gmail.com";
+export const CONTACT_EMAIL = "littlelsewhere@outlook.com";
 export const ISSUES_URL = "https://github.com/elsewhere-s0ph/ReAIding-Companion/issues";
 // Apre una nuova segnalazione su GitHub con il testo già compilato (si può leggere e modificare prima di inviare)
 export const issueUrl = (title: string, body: string) => `${ISSUES_URL}/new?title=${encodeURIComponent(title)}&body=${encodeURIComponent(body)}`;
