@@ -122,6 +122,7 @@ export const EN: Record<string, string> = {
   "Il provider continua a rispondere \"troppe richieste\". Riprova tra qualche minuto: quello che è già stato analizzato è salvato.": "The provider keeps answering \"too many requests\". Try again in a few minutes: what has already been analysed is saved.",
   "Limite di richieste al minuto raggiunto: riprendo da solo tra {s} s. Non chiudere la pagina.": "Per-minute request limit reached: resuming by itself in {s} s. Keep the page open.",
   "Limite di richieste al minuto raggiunto: riprendo tra {s} s.": "Per-minute request limit reached: resuming in {s} s.",
+  "Limite API: riprendo tra {s} s.": "API limit: resuming in {s} s.",
   "Limite di richieste al minuto raggiunto: riprovo tra {s} s...": "Per-minute request limit reached: retrying in {s} s...",
   "3. Provider di riserva (facoltativo)": "3. Backup providers (optional)",
   "Se il provider principale finisce la quota del giorno, l'app passa da sola al primo della lista che ha ancora quota, e così via. Per i limiti al minuto non cambia provider: aspetta e riprova. Le richieste con i passaggi del libro andrebbero a più provider: aggiungi solo quelli di cui ti fidi.": "If the main provider uses up its daily quota, the app switches by itself to the first one in the list that still has quota, and so on. For per-minute limits it does not switch: it waits and retries. Requests with passages of the book could go to several providers: add only the ones you trust.",
@@ -532,7 +533,7 @@ export const EN: Record<string, string> = {
   "Pagine": "Pages",
   "p. {x} di {y}": "p. {x} of {y}",
   "Con Pagine giri la pagina con un tap ai bordi o con uno swipe.": "With Pages you turn the page by tapping the edges or swiping.",
-  "L'AI sta analizzando il capitolo {n} per aggiornare lo Spoiler Shield...": "The AI is analyzing chapter {n} to keep the Spoiler Shield up to date...",
+  "Analisi del capitolo {n} in corso...": "Analyzing chapter {n}...",
   "Memoria aggiornata fino al capitolo {n}.": "Memory updated up to chapter {n}.",
-  "Aggiornamento automatico della memoria sospeso: {e} Riprovo al prossimo capitolo; puoi anche usare il pulsante in Memoria.": "Automatic memory update paused: {e} I will retry on the next chapter; you can also use the button in Memory.",
+  "Analisi automatica sospesa: {e}": "Automatic analysis paused: {e}",
 };
