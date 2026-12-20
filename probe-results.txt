@@ -46,7 +46,7 @@ Route (app)                              Size     First Load JS
 ├ ○ /libreria                            3.66 kB         122 kB
 ├ ○ /memoria                             10 kB           138 kB
 ├ ○ /privacy                             5.07 kB         124 kB
-└ ○ /statistiche                         3.6 kB          122 kB
+└ ○ /statistiche                         3.69 kB         122 kB
 + First Load JS shared by all            87.5 kB
   ├ chunks/117-1866a7eb03959ee5.js       31.7 kB
   ├ chunks/fd9d1056-0a639e639387004b.js  53.6 kB
