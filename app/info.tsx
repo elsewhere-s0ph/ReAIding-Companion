@@ -161,7 +161,7 @@ function InfoBody() {
       </div>
       <div className={row}>
         <span className={lab}>{t("Tema")}</span>
-        <Seg label={t("Tema")} value={theme} onPick={(v) => { setThemePref(v); setTheme(v); }} options={[["auto", t("Auto")], ["light", t("Chiaro")], ["dark", t("Scuro")]]} />
+        <Seg label={t("Tema")} value={theme} onPick={(v) => { setThemePref(v); setTheme(v); }} options={[["auto", t("Auto")], ["light", t("Chiaro")], ["dark", t("Scuro")], ["eink", t("Carta E-Ink")]]} />
       </div>
       <div className={row}>
         <span className={lab}>{t("Aggiornamenti")}</span>
