@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { activeProfile, hasKey } from "./aiconfig";
 import { getWork } from "./library";
-import { analyzeChapter, loadMem, saveMem } from "./memory";
+import { analyzeChapter, loadMem, saveMem, needsWork } from "./memory";
 import { t } from "./i18n";
 
 // Aggiornamento automatico della memoria mentre si legge (opzionale, spento di default).
@@ -13,6 +13,7 @@ const KEY = "rc_automem";
 const MAX_PER_RUN = 3;
 
 export function autoMemOn(): boolean { try { return localStorage.getItem(KEY) === "1"; } catch { return false; } }
+export function dismissAutoMemError() { failed = ""; emit(); } // l'utente chiude l'avviso: il prossimo capitolo ci riprova comunque
 export function setAutoMem(on: boolean) {
   try { localStorage.setItem(KEY, on ? "1" : "0"); } catch { /* ignora */ }
   failed = ""; emit();
@@ -42,7 +43,10 @@ export async function autoUpdateMemory(workId: string, finished: number): Promis
     const work = await getWork(workId);
     if (work) {
       const mem = await loadMem(work.id);
-      const todo = work.chapters.filter((c) => c.n <= Math.min(finished, work.maxRead) && !mem[c.n]).map((c) => c.n).slice(0, MAX_PER_RUN);
+      // needsWork, non solo "scheda mancante": anche le schede vecchie (senza riassunto
+      // o senza relazioni) si aggiornano da sole, così la Memoria non chiede mai a mano
+      // quello che l'automem poteva fare (stesso criterio del pulsante manuale)
+      const todo = work.chapters.filter((c) => c.n <= Math.min(finished, work.maxRead) && needsWork(mem, c.n)).map((c) => c.n).slice(0, MAX_PER_RUN);
       more = todo.length >= MAX_PER_RUN; // saltando avanti possono restare capitoli indietro: si continua a gruppetti
       for (const n of todo) {
         st = { ...st, chapter: n }; emit();
