@@ -2,7 +2,7 @@
 // Non tocca mai le chiamate al Worker, ai modelli o a siti esterni.
 const CACHE = "rc-v26";
 const SCOPE = self.registration.scope; // finisce con "/"
-const SHELL = ["", "libreria/", "lettore/", "chat/", "memoria/", "backup/", "impostazioni/", "privacy/", "condizioni/", "aiuto/", "domande/", "aggiungi-file/", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"]
+const SHELL = ["", "libreria/", "lettore/", "chat/", "memoria/", "backup/", "impostazioni/", "privacy/", "condizioni/", "aiuto/", "domande/", "aggiungi-file/", "cerca/", "statistiche/", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"]
   .map((p) => new URL(p, SCOPE).href);
 
 // Installazione: salva le pagine e anche i file di codice che usano, così l'app funziona offline subito.
