@@ -111,6 +111,18 @@ export default function Lettore() {
   const posNRef = useRef(-1); // capitolo dell'ultimo savePos: cambiando capitolo la frazione del vecchio non deve finire nello Shield del nuovo
   const autoMem = useAutoMemStatus();
   const rateWait = useRateWait();
+  // conferma visibile quando l'analisi automatica completa un giro senza errori
+  const [memDone, setMemDone] = useState<number | null>(null);
+  const memRunRef = useRef(false);
+  useEffect(() => {
+    if (memRunRef.current && !autoMem.running && !autoMem.error && autoMem.done > 0) {
+      setMemDone(autoMem.done);
+      const id = setTimeout(() => setMemDone(null), 6000);
+      memRunRef.current = autoMem.running;
+      return () => clearTimeout(id);
+    }
+    memRunRef.current = autoMem.running;
+  }, [autoMem.running, autoMem.error, autoMem.done]);
 
   useEffect(() => {
     const id = new URLSearchParams(window.location.search).get("id");
@@ -121,6 +133,7 @@ export default function Lettore() {
       loadAnn(w.id).then(setAnns);
       const lk = loadLook(w.id); setLook(lk.look); setOwn(lk.own);
       setWork(w); setMaxRead(w.maxRead); setN(Math.min(Math.max(w.current, 1), w.chapters.length)); setState("ok"); setLastOpened(w.id);
+      if (autoMemOn()) autoUpdateMemory(w.id, w.current); // all'apertura la memoria si mette in pari da sola: i capitoli rimasti indietro vengono analizzati anche senza girare pagina
       // arrivo dalla ricerca nella libreria: salta al capitolo trovato e accendo l'evidenziazione
       // (solo se il capitolo è già letto: nemmeno un link costruito a mano scavalca lo Spoiler Shield)
       const p = new URLSearchParams(window.location.search);
@@ -844,10 +857,16 @@ export default function Lettore() {
         </>
       )}
 
-      {(autoMem.running || autoMem.error) && (
-        <p role="status" className="mx-auto mt-3 max-w-[68ch] text-xs text-on-surface-variant">
-          {autoMem.running ? (rateWait > 0 ? t("Limite di richieste al minuto raggiunto: riprendo tra {s} s.", { s: rateWait }) : t("Aggiorno la memoria in background...")) : t("Aggiornamento automatico della memoria sospeso: {e} Puoi usare il pulsante in Memoria.", { e: autoMem.error })}
-        </p>
+      {((autoMem.running && autoMem.chapter > 0) || autoMem.error || memDone !== null) && (
+        <div role="status" className="fixed left-1/2 top-[84px] z-40 mx-3 flex max-w-[min(68ch,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-full bg-surface-container/95 px-4 py-2 text-sm text-on-surface-variant shadow-[0_6px_28px_rgb(0_0_0/0.25)] backdrop-blur">
+          {autoMem.error ? (
+            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0">{t("Aggiornamento automatico della memoria sospeso: {e} Riprovo al prossimo capitolo; puoi anche usare il pulsante in Memoria.", { e: autoMem.error })}</span></>
+          ) : autoMem.running ? (
+            rateWait > 0 ? <span className="min-w-0">{t("Limite di richieste al minuto raggiunto: riprendo tra {s} s.", { s: rateWait })}</span> : <><Icon name="shield" className="h-4 w-4 shrink-0 animate-pulse" /><span className="min-w-0">{t("L'AI sta analizzando il capitolo {n} per aggiornare lo Spoiler Shield...", { n: autoMem.chapter })}</span></>
+          ) : (
+            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0">{t("Memoria aggiornata fino al capitolo {n}.", { n: memDone ?? 0 })}</span></>
+          )}
+        </div>
       )}
       {n < maxRead && (
         <div className="banner mx-auto mt-4 flex max-w-[68ch] items-center justify-between gap-3 text-sm">

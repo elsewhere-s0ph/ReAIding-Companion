@@ -532,4 +532,7 @@ export const EN: Record<string, string> = {
   "Pagine": "Pages",
   "p. {x} di {y}": "p. {x} of {y}",
   "Con Pagine giri la pagina con un tap ai bordi o con uno swipe.": "With Pages you turn the page by tapping the edges or swiping.",
+  "L'AI sta analizzando il capitolo {n} per aggiornare lo Spoiler Shield...": "The AI is analyzing chapter {n} to keep the Spoiler Shield up to date...",
+  "Memoria aggiornata fino al capitolo {n}.": "Memory updated up to chapter {n}.",
+  "Aggiornamento automatico della memoria sospeso: {e} Riprovo al prossimo capitolo; puoi anche usare il pulsante in Memoria.": "Automatic memory update paused: {e} I will retry on the next chapter; you can also use the button in Memory.",
 };
