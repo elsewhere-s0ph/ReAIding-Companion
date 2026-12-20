@@ -46,6 +46,11 @@ function CondizioniIt() {
         </section>
 
         <section className="card">
+          <h2 className="text-lg font-bold">Donazioni e servizi collegati</h2>
+          <p className="mt-2">Se offri un caffè su Ko-fi ("Sostieni il progetto" nella home), è una donazione volontaria: non compra nulla, non crea abbonamenti e non prevede controprestazioni; il pagamento è elaborato interamente da Ko-fi secondo le sue condizioni. Se usi un provider AI, Google Drive o altri servizi esterni, valgono i termini di quei servizi, non queste condizioni.</p>
+        </section>
+
+        <section className="card">
           <h2 className="text-lg font-bold">Nessuna garanzia</h2>
           <p className="mt-2">L'app è offerta gratuitamente "così com'è", senza garanzie di continuità o assenza di errori, e può cambiare o essere interrotta. Nei limiti consentiti dalla legge, {who} non risponde di perdite di dati, costi addebitati dal tuo provider o danni derivanti dall'uso. Restano salvi i diritti che la legge non permette di escludere.</p>
         </section>
@@ -99,6 +104,11 @@ function CondizioniEn() {
         <section className="card">
           <h2 className="text-lg font-bold">Proper use</h2>
           <p className="mt-2">Do not use the app to break the law or violate others' rights, or to interfere with how it works. You are responsible for how you use it.</p>
+        </section>
+
+        <section className="card">
+          <h2 className="text-lg font-bold">Donations and linked services</h2>
+          <p className="mt-2">If you offer a coffee on Ko-fi ("Support the project" in the home page), it is a voluntary donation: it buys nothing, creates no subscriptions and implies no consideration; payment is processed entirely by Ko-fi under its own conditions. If you use an AI provider, Google Drive or other external services, those services' terms apply, not these.</p>
         </section>
 
         <section className="card">
