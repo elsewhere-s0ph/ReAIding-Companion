@@ -171,8 +171,8 @@ export default function Lettore() {
       // record remoto è più recente di quelli già visti e avanza di più dell'1,5%
       // (fisiologico: due app mappano la percentuale in modo leggermente diverso);
       // il salto atterra all'inizio del capitolo mappato sui caratteri, mai oltre.
-      if (ksyncOn() && w.pmd5) {
-        const cfg = loadKSync();
+      const cfg = loadKSync();
+      if (cfg && w.pmd5) {
         ksPull(cfg, w.pmd5).then((rec) => {
           if (!rec) return;
           const last = lastSync(w.id);
