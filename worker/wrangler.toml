@@ -6,4 +6,4 @@ compatibility_date = "2026-12-01"
 # KV -> Create namespace, oppure `wrangler kv namespace create KOSYNC`) e incolla qui l'id.
 [[kv_namespaces]]
 binding = "KOSYNC"
-id = "INCOLLA_QUI_L_ID_DEL_NAMESPACE_KV"
+id = "ca1effdea90a4f2f84827e2d35521f45"
