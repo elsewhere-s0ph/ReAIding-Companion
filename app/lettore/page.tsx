@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { getWork, setLastOpened, setProgress, type Work } from "@/lib/library";
+import { getWork, setLastOpened, setPmd5, setProgress, type Work } from "@/lib/library";
 import { chunkWork } from "@/lib/rag";
 import Conversazione from "../conversazione";
 import { Empty, Icon, TopBar } from "../ui";
@@ -15,6 +15,7 @@ import { getSearches, pushSearch } from "@/lib/searchhist";
 import { annotationsMarkdown, bookmarksMarkdown, fileName } from "@/lib/exportnotes";
 import { saveFile } from "@/lib/savefile";
 import { t } from "@/lib/i18n";
+import { chapterOfPct, ksyncOn, ksPull, lastSync, loadKSync, partialMD5, pushThrottled, resetThrottle, setLastSync } from "@/lib/kosync";
 
 // Aspetto del testo. I campi aggiunti nel tempo si fondono con i default:
 // un salvataggio fatto da una versione vecchia resta valido.
@@ -109,6 +110,7 @@ export default function Lettore() {
   const gapRef = useRef(40); // gap reale tra le colonne: 40 come il column-gap di globals.css, poi riletto dal CSS a ogni misura (rem e px non coincidono sui telefoni col font di sistema scalato)
   const colWRef = useRef(0); // larghezza REALE (frazionaria) della colonna: clientWidth arrotonda all'intero e lo sfasamento si accumula pagina dopo pagina
   const posNRef = useRef(-1); // capitolo dell'ultimo savePos: cambiando capitolo la frazione del vecchio non deve finire nello Shield del nuovo
+  const linkInput = useRef<HTMLInputElement>(null); // file EPUB da collegare a KOReader Sync (libri aggiunti prima del sync)
   const autoMem = useAutoMemStatus();
   const rateWait = useRateWait();
   // conferma visibile quando l'analisi automatica completa un giro senza errori
@@ -165,6 +167,31 @@ export default function Lettore() {
       if (qs && cap >= 1 && cap <= w.chapters.length && cap <= w.maxRead) {
         setHl(qs); setN(cap); setProgress(w.id, cap); setJump({ tick: 1, find: true });
       }
+      // KOReader Sync: all'apertura guarda se lì sei più avanti. Chiede SOLO se il
+      // record remoto è più recente di quelli già visti e avanza di più dell'1,5%
+      // (fisiologico: due app mappano la percentuale in modo leggermente diverso);
+      // il salto atterra all'inizio del capitolo mappato sui caratteri, mai oltre.
+      if (ksyncOn() && w.pmd5) {
+        const cfg = loadKSync();
+        ksPull(cfg, w.pmd5).then((rec) => {
+          if (!rec) return;
+          const last = lastSync(w.id);
+          if (last && rec.timestamp <= last.ts) return;
+          setLastSync(w.id, rec.timestamp, rec.percentage * 100); // visto, qualunque cosa si decida
+          const total = w.chapters.reduce((a, c) => a + (c.text || "").length, 0);
+          let before = 0;
+          for (const c of w.chapters) if (c.n < w.current) before += (c.text || "").length;
+          const lpct = total > 0 ? (before / total) * 100 : 0; // alla riapertura sei alla cima del capitolo del segnalibro
+          const rpct = rec.percentage * 100;
+          if (rpct - lpct <= 1.5) return;
+          const cap2 = chapterOfPct(w.chapters, rec.percentage);
+          if (cap2 <= w.current) return;
+          if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: cap2, p: Math.round(rpct) }))) {
+            resetThrottle();
+            go(cap2, undefined, true);
+          }
+        });
+      }
     });
     try { const s = Number(localStorage.getItem("rc_font")); if (s >= 14 && s <= 30) setSize(s); } catch { /* ignora */ }
     try { setAwake(localStorage.getItem("rc_awake") === "1"); } catch { /* ignora */ }
@@ -200,6 +227,14 @@ export default function Lettore() {
       const y = paged ? Math.min(1, (pg + 1) / Math.max(1, tp)) : Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
       savePos(wid, cn, Math.floor(y * ch.text.length));
       setChapFrac(y); // la percentuale del libro segue la stessa frazione dello Shield
+      // KOReader Sync: la posizione viaggia con calma (al massimo ogni 30 s), e solo
+      // per i libri collegati; gli errori restano silenziosi, la lettura non si ferma
+      if (ksyncOn() && work.pmd5) {
+        let tot = 0, before = 0;
+        for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < cn) before += (c.text || "").length; }
+        const frac = Math.min(1, Math.max(0, y));
+        pushThrottled(work.id, work.pmd5, JSON.stringify({ ch: cn, chars: Math.floor(frac * ch.text.length) }), tot > 0 ? (before + frac * ch.text.length) / tot : 0);
+      }
     };
     // al cambio capitolo (o al primo avvio) niente salvataggio immediato: la frazione
     // del capitolo appena lasciato finirebbe nello Shield di quello nuovo. Il primo
@@ -467,6 +502,18 @@ export default function Lettore() {
     }
   }
 
+  // Collega il file EPUB originale di un libro aggiunto prima del sync: ne calcola
+  // l'impronta alla KOReader, così le due app parlano dello stesso libro
+  async function collegaEpub(f: File | undefined) {
+    if (!f || !work) return;
+    try {
+      const d = partialMD5(new Uint8Array(await f.arrayBuffer()));
+      await setPmd5(work.id, d);
+      setWork({ ...work, pmd5: d });
+      setNote(t("Impronta salvata: libro collegato a KOReader."));
+      resetThrottle();
+    } catch { setNote(t("Non riesco a leggere questo file.")); }
+  }
   function saveLook(l: Look) {
     // con "solo per questo libro" attivo l'aspetto si salva sul libro, non sul default
     try { localStorage.setItem(own && work ? lookKey(work.id) : "rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
@@ -569,12 +616,14 @@ export default function Lettore() {
     });
   }, [chapter, hl, anns, n]);
 
-  function go(next: number, to?: { y?: number; find?: boolean; ann?: string }) {
+  function go(next: number, to?: { y?: number; find?: boolean; ann?: string }, fromSync?: boolean) {
     if (!work || next < 1 || next > work.chapters.length) return;
-    if (next > maxRead + 1 && !window.confirm(t("Stai saltando avanti al capitolo {next}.\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {next}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nVuoi continuare?", { next }))) return;
+    // fromSync: il salto arriva dal dialog di KOReader Sync, che porta già dentro di sé
+    // l'avviso dello Spoiler Shield (chiedere due volte lo stesso permesso confonde)
+    if (!fromSync && next > maxRead + 1 && !window.confirm(t("Stai saltando avanti al capitolo {next}.\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {next}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nVuoi continuare?", { next }))) return;
     const forward = next > n, wid = work.id;
     setN(next); setProgress(wid, next).then(() => { if (forward && autoMemOn()) autoUpdateMemory(wid, next - 1); });
-    setMaxRead(Math.max(maxRead, next));
+    setMaxRead((m) => Math.max(m, next));
     if (!to?.find) setHl("");
     setJump((j) => ({ tick: j.tick + 1, ...to }));
   }
@@ -825,6 +874,19 @@ export default function Lettore() {
             <div className="flex justify-end">
               <button onClick={resetLook} className="btn btn-text btn-sm">{t("Ripristina aspetto predefinito")}</button>
             </div>
+            {ksyncOn() && (
+              <div className="border-t border-outline-variant pt-3">
+                <p className="text-sm font-bold">{t("KOReader Sync")}</p>
+                {work.pmd5 ? (
+                  <p className="mt-1 text-xs text-on-surface-variant">{t("Libro collegato: KOReader lo riconosce come lo stesso file.")}</p>
+                ) : (<>
+                  <p className="mt-1 text-xs text-on-surface-variant">{t("Questo libro è stato aggiunto prima del sync: collega una volta sola il suo file EPUB, così KOReader lo riconosce.")}</p>
+                  <button onClick={() => linkInput.current?.click()} className="btn btn-tonal btn-sm mt-2">{t("Collega il file EPUB")}</button>
+                </>)}
+                {note && <p role="status" className="mt-2 text-sm text-on-surface-variant">{note}</p>}
+                <input ref={linkInput} type="file" accept=".epub,.mobi,.azw3" className="hidden" onChange={(e) => { collegaEpub(e.target.files?.[0]); e.target.value = ""; }} />
+              </div>
+            )}
           </>)}
           {panel === "find" && (<>
             <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { pushSearch(query.trim()); setHist(getSearches()); } }} placeholder={t("Cerca nei capitoli letti (fino al {n})", { n: maxRead })} aria-label={t("Cerca nel libro")} className="field" autoFocus />

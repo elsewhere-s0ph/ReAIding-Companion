@@ -556,4 +556,10 @@ export const EN: Record<string, string> = {
   "Il server non risponde: controlla l'indirizzo.": "The server does not respond: check the address.",
   "KOReader Sync attivo su questo dispositivo.": "KOReader Sync is active on this device.",
   "La password non parte mai dal dispositivo: viaggia solo il suo codice (MD5), come fa KOReader. I libri aggiunti da ora sono già collegati; per i vecchi c'è «Collega il file EPUB» nel lettore (pannello Aa).": "The password never leaves your device: only its hash (MD5) travels, just like KOReader. Books added from now on are already linked; for older ones use \"Link the EPUB file\" in the reader (Aa panel).",
+  "Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?": "On KOReader you are further ahead: chapter {n} (≈{p}% of the book).\n\nThe Spoiler Shield will mark as read every chapter up to {n}: the AI will be able to reveal what happens up to there.\n\nJump there?",
+  "Collega il file EPUB": "Link the EPUB file",
+  "Libro collegato: KOReader lo riconosce come lo stesso file.": "Book linked: KOReader will recognize it as the same file.",
+  "Questo libro è stato aggiunto prima del sync: collega una volta sola il suo file EPUB, così KOReader lo riconosce.": "This book was added before sync: link its EPUB file just once, so KOReader can recognize it.",
+  "Impronta salvata: libro collegato a KOReader.": "Fingerprint saved: book linked to KOReader.",
+  "Non riesco a leggere questo file.": "I cannot read this file.",
 };
