@@ -327,7 +327,7 @@ export default function Impostazioni() {
 
       <section className="card mt-4 space-y-3">
         <h2 className="text-lg font-bold">{t("KOReader Sync")}</h2>
-        <p className="text-sm text-on-surface-variant">{t("Riprendi la lettura dove l'hai lasciata, sia qui sia su KOReader (o un ereader con KOReader). Serve un server kosync: il repository dell'app include un Worker Cloudflare pronto, con le istruzioni in worker/README.md.")}</p>
+        <p className="text-sm text-on-surface-variant">{t("Riprendi la lettura dove l'hai lasciata, sia qui sia su KOReader (o un ereader con KOReader). Puoi puntare a qualunque server kosync, anche uno che usi già (stesse credenziali di KOReader): dall'app Android funziona sempre; dal browser il server deve consentire CORS. Se non ne hai uno, nel repository c'è un Worker Cloudflare pronto (worker/README.md).")}</p>
         {ksOn && <p className="text-sm font-semibold">{t("KOReader Sync attivo su questo dispositivo.")}</p>}
         <label className="block text-sm"><span className="font-semibold">{t("Indirizzo del server")}</span>
           <input value={ks.url} onChange={(e) => setKs({ ...ks, url: e.target.value })} placeholder="https://nome-tuo.workers.dev" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field mt-1" />

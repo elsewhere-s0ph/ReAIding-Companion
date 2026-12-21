@@ -538,7 +538,7 @@ export const EN: Record<string, string> = {
   "Memoria aggiornata fino al capitolo {n}.": "Memory updated up to chapter {n}.",
   "Analisi automatica sospesa: {e}": "Automatic analysis paused: {e}",
   "KOReader Sync": "KOReader Sync",
-  "Riprendi la lettura dove l'hai lasciata, sia qui sia su KOReader (o un ereader con KOReader). Serve un server kosync: il repository dell'app include un Worker Cloudflare pronto, con le istruzioni in worker/README.md.": "Pick up your reading where you left it, both here and in KOReader (or an e-reader running KOReader). You need a kosync server: the app's repository ships a ready-made Cloudflare Worker, with instructions in worker/README.md.",
+  "Riprendi la lettura dove l'hai lasciata, sia qui sia su KOReader (o un ereader con KOReader). Puoi puntare a qualunque server kosync, anche uno che usi già (stesse credenziali di KOReader): dall'app Android funziona sempre; dal browser il server deve consentire CORS. Se non ne hai uno, nel repository c'è un Worker Cloudflare pronto (worker/README.md).": "Pick up your reading where you left it, both here and in KOReader (or an e-reader running KOReader). You can point to any kosync server, including one you already use (same KOReader credentials): from the Android app any server works; from the browser the server must allow CORS. If you don't have one, the repository ships a ready-made Cloudflare Worker (worker/README.md).",
   "Indirizzo del server": "Server address",
   "Nome utente": "Username",
   "Password": "Password",

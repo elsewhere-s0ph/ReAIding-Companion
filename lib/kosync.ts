@@ -13,6 +13,8 @@
 // x-auth-key è il MD5 esadecimale minuscolo della password: la password in chiaro
 // non lascia mai il dispositivo (come in KOReader). Acc: application/vnd.koreader.v1+json.
 
+import { appEnv, nativePlugin } from "./appenv";
+
 // --- MD5 puro, senza dipendenze (SubtleCrypto non lo include) ---
 const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
   5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
@@ -103,15 +105,30 @@ function deviceId(): string {
 
 // --- Client ---
 const ACCEPT = "application/vnd.koreader.v1+json";
-async function ksFetch(path: string, init: RequestInit, cfg: KSyncCfg, timeoutMs = 10000): Promise<{ status: number; json: any }> {
+// Nell'APK la richiesta passa dal plugin nativo CapacitorHttp (già dentro
+// Capacitor, senza flag né installazioni): viaggia fuori dalla WebView, quindi
+// niente CORS né mixed content e FUNZIONA CON QUALSIASI server kosync, anche
+// uno già in uso con KOReader o altri dispositivi (stesse credenziali, zero
+// migrazioni). Dal browser/PWA resta fetch: lì il server deve consentire CORS
+// (il nostro Worker lo fa; il server ufficiale no). Su Android il plugin
+// risolve con {status, data} per qualunque codice HTTP (anche 401/402) e il
+// corpo JSON è già parsato quando il content-type è application/json.
+async function ksFetch(path: string, method: string, body: Record<string, unknown> | null, cfg: KSyncCfg, timeoutMs = 10000): Promise<{ status: number; json: any }> {
+  const url = cfg.url.replace(/\/+$/, "") + path;
+  const headers = { accept: ACCEPT, "content-type": "application/json", "x-auth-user": cfg.user, "x-auth-key": cfg.key };
+  if (appEnv() === "native") {
+    const P = nativePlugin("CapacitorHttp");
+    if (P && typeof P.request === "function") {
+      try {
+        const r = await P.request({ url, method, headers, data: body ?? undefined, connectTimeout: timeoutMs, readTimeout: timeoutMs });
+        return { status: typeof r?.status === "number" ? r.status : 0, json: r?.data ?? null };
+      } catch { return { status: 0, json: null }; } // rete assente: come il timeout del fetch
+    }
+  }
   const ac = new AbortController();
   const to = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    const r = await fetch(cfg.url.replace(/\/+$/, "") + path, {
-      ...init,
-      headers: { accept: ACCEPT, "content-type": "application/json", "x-auth-user": cfg.user, "x-auth-key": cfg.key, ...(init.headers || {}) },
-      signal: ac.signal,
-    });
+    const r = await fetch(url, { method, headers, body: body ? JSON.stringify(body) : undefined, signal: ac.signal });
     let json: any = null;
     try { json = await r.json(); } catch { /* corpo non JSON: vale lo status */ }
     return { status: r.status, json };
@@ -119,11 +136,11 @@ async function ksFetch(path: string, init: RequestInit, cfg: KSyncCfg, timeoutMs
 }
 
 export async function ksRegister(url: string, user: string, key: string, device: string): Promise<{ ok: boolean; status: number }> {
-  const r = await ksFetch("/users/create", { method: "POST", body: JSON.stringify({ username: user, password: key }) }, { url, user, key, device }, 15000);
+  const r = await ksFetch("/users/create", "POST", { username: user, password: key }, { url, user, key, device }, 15000);
   return { ok: r.status === 201, status: r.status };
 }
 export async function ksAuth(cfg: KSyncCfg): Promise<{ ok: boolean; status: number }> {
-  const r = await ksFetch("/users/auth", { method: "GET" }, cfg, 15000);
+  const r = await ksFetch("/users/auth", "GET", null, cfg, 15000);
   return { ok: r.status === 200, status: r.status };
 }
 
@@ -131,17 +148,14 @@ export type KSyncRec = { percentage: number; progress: string; device: string; d
 export async function ksPush(cfg: KSyncCfg, doc: string, progress: string, percentage: number): Promise<number> {
   // timestamp del server (secondi): 0 = non riuscito (silenzioso: il sync non disturba la lettura)
   try {
-    const r = await ksFetch("/syncs/progress", {
-      method: "PUT",
-      body: JSON.stringify({ document: doc, progress, percentage, device: cfg.device, device_id: deviceId() }),
-    }, cfg);
+    const r = await ksFetch("/syncs/progress", "PUT", { document: doc, progress, percentage, device: cfg.device, device_id: deviceId() }, cfg);
     if (r.status === 200 && typeof r.json?.timestamp === "number") return r.json.timestamp;
   } catch { /* ignora */ }
   return 0;
 }
 export async function ksPull(cfg: KSyncCfg, doc: string): Promise<KSyncRec> {
   try {
-    const r = await ksFetch("/syncs/progress/" + encodeURIComponent(doc), { method: "GET" }, cfg);
+    const r = await ksFetch("/syncs/progress/" + encodeURIComponent(doc), "GET", null, cfg);
     if (r.status !== 200 || !r.json || typeof r.json !== "object") return null;
     const j = r.json;
     if (typeof j.percentage !== "number" || typeof j.timestamp !== "number") return null; // posizione mai salvata: JSON vuoto
