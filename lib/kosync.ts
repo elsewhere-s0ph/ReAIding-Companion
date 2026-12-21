@@ -96,7 +96,7 @@ export function ksyncOn(): boolean { return !!loadKSync(); }
 // libri). Preimpostato SOLO sulla PWA (Impostazioni), dove il browser esige CORS
 // e i server kosync qualsiasi di solito non lo mandano; nell'APK il campo resta
 // vuoto perché il client nativo funziona con qualunque server.
-export const KSYNC_SUGGESTED = "https://kosync-worker.useyourillusion22.workers.dev";
+export const KSYNC_SUGGESTED = "https://kosync-worker.littlelsewhere.workers.dev";
 
 // Nome utente senza ":", come impone il protocollo (il server ne fa una chiave)
 export function validUser(u: string): boolean { return !!u && !u.includes(":"); }
