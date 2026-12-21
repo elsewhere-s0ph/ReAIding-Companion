@@ -540,6 +540,7 @@ export const EN: Record<string, string> = {
   "KOReader Sync": "KOReader Sync",
   "Riprendi la lettura dove l'hai lasciata, sia qui sia su KOReader (o un ereader con KOReader). Puoi puntare a qualunque server kosync, anche uno che usi già (stesse credenziali di KOReader): dall'app Android funziona sempre; dal browser il server deve consentire CORS. Se non ne hai uno, nel repository c'è un Worker Cloudflare pronto (worker/README.md).": "Pick up your reading where you left it, both here and in KOReader (or an e-reader running KOReader). You can point to any kosync server, including one you already use (same KOReader credentials): from the Android app any server works; from the browser the server must allow CORS. If you don't have one, the repository ships a ready-made Cloudflare Worker (worker/README.md).",
   "Indirizzo del server": "Server address",
+  "Indirizzo preimpostato sul server consigliato dello studio: memorizza solo l'impronta del libro, la percentuale e il nome del dispositivo (nessun contenuto dei libri). Puoi sostituirlo col tuo server kosync.": "Address pre-set to the studio's suggested server: it stores only the book fingerprint, the percentage and the device name (no book content). You can replace it with your own kosync server.",
   "Nome utente": "Username",
   "Password": "Password",
   "Nome di questo dispositivo": "Name of this device",

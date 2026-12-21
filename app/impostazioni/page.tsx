@@ -11,7 +11,8 @@ import { annAIOn, setAnnAI } from "@/lib/annotations";
 import { posShieldOn, setPosShield } from "@/lib/position";
 import { titleAIOn, setTitleAI } from "@/lib/privacy";
 import { chooseLang, getLang, numLocale, t } from "@/lib/i18n";
-import { clearKSync, ksAuth, ksRegister, loadKSync, md5Text, saveKSync, validUser } from "@/lib/kosync";
+import { clearKSync, ksAuth, ksRegister, KSYNC_SUGGESTED, loadKSync, md5Text, saveKSync, validUser } from "@/lib/kosync";
+import { appEnv } from "@/lib/appenv";
 
 export default function Impostazioni() {
   const [cfg, setCfg] = useState<AiConfig | null>(null);
@@ -34,8 +35,9 @@ export default function Impostazioni() {
   const [ksOn, setKsOnState] = useState(false);
   const [ksBusy, setKsBusy] = useState<"" | "reg" | "login">("");
   const [ksMsg, setKsMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [ksNote, setKsNote] = useState(false); // suggerimento visibile solo su web/PWA, non collegati
 
-  useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setAutoMemState(autoMemOn()); setAnnAIState(annAIOn()); setPosShieldState(posShieldOn()); setTitleAIState(titleAIOn()); const k = loadKSync(); if (k) { setKs({ url: k.url, user: k.user, pass: "", device: k.device }); setKsOnState(true); } }, []);
+  useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setAutoMemState(autoMemOn()); setAnnAIState(annAIOn()); setPosShieldState(posShieldOn()); setTitleAIState(titleAIOn()); const k = loadKSync(); if (k) { setKs({ url: k.url, user: k.user, pass: "", device: k.device }); setKsOnState(true); } else if (appEnv() !== "native") { setKs((s) => ({ ...s, url: KSYNC_SUGGESTED })); setKsNote(true); } }, []);
   useEffect(() => { localSupport().then((s) => setGpu(s.webgpu)); }, []);
   if (!cfg || !draft) return <main><TopBar title={t("Impostazioni")} /></main>;
 
@@ -332,6 +334,7 @@ export default function Impostazioni() {
         <label className="block text-sm"><span className="font-semibold">{t("Indirizzo del server")}</span>
           <input value={ks.url} onChange={(e) => setKs({ ...ks, url: e.target.value })} placeholder="https://nome-tuo.workers.dev" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field mt-1" />
         </label>
+        {ksNote && <p className="text-xs text-on-surface-variant">{t("Indirizzo preimpostato sul server consigliato dello studio: memorizza solo l'impronta del libro, la percentuale e il nome del dispositivo (nessun contenuto dei libri). Puoi sostituirlo col tuo server kosync.")}</p>}
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block text-sm"><span className="font-semibold">{t("Nome utente")}</span>
             <input value={ks.user} onChange={(e) => setKs({ ...ks, user: e.target.value })} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field mt-1" />
