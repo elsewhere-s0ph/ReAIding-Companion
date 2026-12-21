@@ -1,0 +1,195 @@
+// KOReader Sync: il protocollo kosync v1, lo stesso che usa il plugin di KOReader.
+// La posizione resta A CARATTERI (il modello nostro: {ch, chars}); la percentuale
+// (0-1 sul libro intero) è ciò che viaggia davvero, perché KOReader ragiona così.
+// L'impronta del libro (document) è il partial MD5 del file EPUB calcolato con gli
+// STESSI parametri di KOReader (frontend/util.lua): stesso file = stesso libro.
+//
+// Protocollo (kosync v1, verificato sul sorgente di KOReader e del server ufficiale):
+//   POST /users/create  {username, password}            -> 201 (402 se esiste)
+//   GET  /users/auth    header x-auth-user / x-auth-key -> 200 / 401
+//   PUT  /syncs/progress {document, progress, percentage, device, device_id}
+//                                                        -> 200 {document, timestamp}
+//   GET  /syncs/progress/:document                       -> 200 (JSON vuoto se assente)
+// x-auth-key è il MD5 esadecimale minuscolo della password: la password in chiaro
+// non lascia mai il dispositivo (come in KOReader). Acc: application/vnd.koreader.v1+json.
+
+// --- MD5 puro, senza dipendenze (SubtleCrypto non lo include) ---
+const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+  5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+  4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+  6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+const K = new Uint32Array(64);
+for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296);
+const rotl = (x: number, c: number) => ((x << c) | (x >>> (32 - c))) >>> 0;
+
+function md5Bytes(bytes: Uint8Array): Uint8Array {
+  const len = bytes.length;
+  const pad = new Uint8Array((((len + 8) >> 6) + 1) << 6);
+  pad.set(bytes);
+  pad[len] = 0x80;
+  const dv = new DataView(pad.buffer);
+  dv.setUint32(pad.length - 8, (len << 3) >>> 0, true);
+  dv.setUint32(pad.length - 4, Math.floor(len / 0x20000000) >>> 0, true);
+  let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+  const M = new Uint32Array(16);
+  for (let off = 0; off < pad.length; off += 64) {
+    for (let i = 0; i < 16; i++) M[i] = dv.getUint32(off + i * 4, true);
+    let A = a0, B = b0, C = c0, D = d0;
+    for (let i = 0; i < 64; i++) {
+      let F: number, g: number;
+      if (i < 16) { F = (B & C) | (~B & D); g = i; }
+      else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+      else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+      else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+      F = (F + A + K[i] + M[g]) >>> 0;
+      A = D; D = C; C = B;
+      B = (B + rotl(F, S[i])) >>> 0;
+    }
+    a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+  }
+  const out = new Uint8Array(16);
+  const odv = new DataView(out.buffer);
+  odv.setUint32(0, a0, true); odv.setUint32(4, b0, true); odv.setUint32(8, c0, true); odv.setUint32(12, d0, true);
+  return out;
+}
+const hex = (u8: Uint8Array) => Array.from(u8, (b) => b.toString(16).padStart(2, "0")).join("");
+export function md5Hex(bytes: Uint8Array): string { return hex(md5Bytes(bytes)); }
+export function md5Text(s: string): string { return md5Hex(new TextEncoder().encode(s)); }
+
+// Partial MD5 alla KOReader: 12 campioni da 1024 byte agli offset 0, 1 KiB, 4 KiB,
+// 16 KiB... (ognuno 4 volte il precedente; il primo è 0, NON 256: LuaJIT maschera
+// lo shift a 5 bit). Ci si ferma al primo offset oltre la fine del file, l'ultimo
+// campione si tronca, si concatena in ordine e si fa MD5 una volta sola.
+const KS_OFFSETS = [0, 1024, 4096, 16384, 65536, 262144, 1048576, 4194304, 16777216, 67108864, 268435456, 1073741824];
+export function partialMD5(bytes: Uint8Array): string {
+  const parts: Uint8Array[] = [];
+  for (const off of KS_OFFSETS) {
+    if (off >= bytes.length) break;
+    parts.push(bytes.subarray(off, Math.min(bytes.length, off + 1024)));
+  }
+  const cat = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { cat.set(p, at); at += p.length; }
+  return md5Hex(cat);
+}
+
+// --- Impostazioni (per dispositivo, come KOReader memorizza il suo userkey) ---
+export type KSyncCfg = { url: string; user: string; key: string; device: string };
+const SET = "rc_ksync";
+const rd = (k: string): string | null => { try { return localStorage.getItem(k); } catch { return null; } };
+export function loadKSync(): KSyncCfg | null {
+  try {
+    const c = JSON.parse(rd(SET) || "null");
+    if (c && typeof c.url === "string" && typeof c.user === "string" && typeof c.key === "string" && typeof c.device === "string"
+      && c.url && c.user && c.key && c.device) return c;
+  } catch { /* ignora */ }
+  return null;
+}
+export function saveKSync(c: KSyncCfg) { try { localStorage.setItem(SET, JSON.stringify(c)); } catch { /* ignora */ } }
+export function clearKSync() { try { localStorage.removeItem(SET); } catch { /* ignora */ } }
+export function ksyncOn(): boolean { return !!loadKSync(); }
+
+// Nome utente senza ":", come impone il protocollo (il server ne fa una chiave)
+export function validUser(u: string): boolean { return !!u && !u.includes(":"); }
+
+// Id stabile di questo dispositivo (serve al server a mostrare "da quale dispositivo")
+function deviceId(): string {
+  let id = rd("rc_devid") || "";
+  if (!id) {
+    try { id = crypto.randomUUID(); localStorage.setItem("rc_devid", id); } catch { id = "reaiding"; }
+  }
+  return id;
+}
+
+// --- Client ---
+const ACCEPT = "application/vnd.koreader.v1+json";
+async function ksFetch(path: string, init: RequestInit, cfg: KSyncCfg, timeoutMs = 10000): Promise<{ status: number; json: any }> {
+  const ac = new AbortController();
+  const to = setTimeout(() => ac.abort(), timeoutMs);
+  try {
+    const r = await fetch(cfg.url.replace(/\/+$/, "") + path, {
+      ...init,
+      headers: { accept: ACCEPT, "content-type": "application/json", "x-auth-user": cfg.user, "x-auth-key": cfg.key, ...(init.headers || {}) },
+      signal: ac.signal,
+    });
+    let json: any = null;
+    try { json = await r.json(); } catch { /* corpo non JSON: vale lo status */ }
+    return { status: r.status, json };
+  } finally { clearTimeout(to); }
+}
+
+export async function ksRegister(url: string, user: string, key: string, device: string): Promise<{ ok: boolean; status: number }> {
+  const r = await ksFetch("/users/create", { method: "POST", body: JSON.stringify({ username: user, password: key }) }, { url, user, key, device }, 15000);
+  return { ok: r.status === 201, status: r.status };
+}
+export async function ksAuth(cfg: KSyncCfg): Promise<{ ok: boolean; status: number }> {
+  const r = await ksFetch("/users/auth", { method: "GET" }, cfg, 15000);
+  return { ok: r.status === 200, status: r.status };
+}
+
+export type KSyncRec = { percentage: number; progress: string; device: string; device_id?: string; timestamp: number } | null;
+export async function ksPush(cfg: KSyncCfg, doc: string, progress: string, percentage: number): Promise<number> {
+  // timestamp del server (secondi): 0 = non riuscito (silenzioso: il sync non disturba la lettura)
+  try {
+    const r = await ksFetch("/syncs/progress", {
+      method: "PUT",
+      body: JSON.stringify({ document: doc, progress, percentage, device: cfg.device, device_id: deviceId() }),
+    }, cfg);
+    if (r.status === 200 && typeof r.json?.timestamp === "number") return r.json.timestamp;
+  } catch { /* ignora */ }
+  return 0;
+}
+export async function ksPull(cfg: KSyncCfg, doc: string): Promise<KSyncRec> {
+  try {
+    const r = await ksFetch("/syncs/progress/" + encodeURIComponent(doc), { method: "GET" }, cfg);
+    if (r.status !== 200 || !r.json || typeof r.json !== "object") return null;
+    const j = r.json;
+    if (typeof j.percentage !== "number" || typeof j.timestamp !== "number") return null; // posizione mai salvata: JSON vuoto
+    return { percentage: j.percentage, progress: String(j.progress ?? ""), device: String(j.device ?? ""), device_id: j.device_id, timestamp: j.timestamp };
+  } catch { return null; }
+}
+
+// --- Ultimo sync visto per ogni libro (confronto col timestamp del server) ---
+const LAST = "rc_ks_last";
+export function lastSync(bookId: string): { ts: number; pct: number } | null {
+  try {
+    const all = JSON.parse(rd(LAST) || "null") || {};
+    const one = all[bookId];
+    return one && typeof one.ts === "number" ? one : null;
+  } catch { return null; }
+}
+export function setLastSync(bookId: string, ts: number, pct: number) {
+  try {
+    const all = JSON.parse(rd(LAST) || "null") || {};
+    all[bookId] = { ts, pct };
+    localStorage.setItem(LAST, JSON.stringify(all));
+  } catch { /* ignora */ }
+}
+
+// Percentuale del libro (0-1) -> capitolo nostro, pesando i capitoli per i loro caratteri
+export function chapterOfPct(chapters: { n: number; text: string }[], pct: number): number {
+  const lens = chapters.map((c) => (c.text || "").length);
+  const total = lens.reduce((a, b) => a + b, 0);
+  if (total <= 0 || chapters.length === 0) return 1;
+  let want = Math.min(1, Math.max(0, pct)) * total, seen = 0;
+  for (let i = 0; i < chapters.length; i++) {
+    seen += lens[i];
+    if (want < seen) return chapters[i].n;
+  }
+  return chapters[chapters.length - 1].n;
+}
+
+// --- Push mentre si legge: mai più spesso di ogni 30 s (come il debounce di KOReader)
+// e solo se la percentuale è davvero cambiata. Gli errori sono silenziosi.
+let lastAt = 0;
+let lastPct = -1;
+export async function pushThrottled(bookId: string, doc: string, progress: string, pct: number): Promise<void> {
+  const cfg = loadKSync();
+  if (!cfg) return;
+  const now = Date.now();
+  if (now - lastAt < 30000 || Math.abs(pct * 100 - lastPct) < 0.5) return; // troppo presto o posizione identica
+  lastAt = now;
+  const ts = await ksPush(cfg, doc, progress, pct);
+  if (ts > 0) { lastPct = pct * 100; setLastSync(bookId, ts, pct * 100); }
+}
+export function resetThrottle() { lastAt = 0; lastPct = -1; } // dopo un salto di posizione (pull o collegamento): il prossimo push parte subito

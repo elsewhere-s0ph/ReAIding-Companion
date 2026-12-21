@@ -7,6 +7,7 @@ export type Work = {
   current: number;  // segnalibro: il capitolo che stai aprendo
   maxRead: number;  // il capitolo più avanzato che hai letto: è il limite dello Spoiler Shield
   createdAt: number;
+  pmd5?: string;   // impronta partial MD5 del file originale (KOReader Sync): i libri aggiunti prima del sync non ce l'hanno
 };
 // Scheda leggera di un libro (senza il testo): serve per aprire in fretta home e libreria
 export type BookMeta = Omit<Work, "chapters"> & { chapterCount: number };
@@ -108,5 +109,15 @@ export async function removeWork(id: string, track = true) {
   await del(`mem_${id}`);
   await del(`bm_${id}`);
   await del(`pos_${id}`);
+}
+// Impronta del file originale (KOReader Sync): si collega a mano per i libri
+// aggiunti prima del sync, che altrimenti KOReader non riconoscerebbe
+export async function setPmd5(id: string, pmd5: string) {
+  await migrate();
+  const all = ((await get(META)) as BookMeta[]) || [];
+  const one = all.find((m) => m.id === id);
+  if (!one) return;
+  one.pmd5 = pmd5;
+  await set(META, all);
 }
 export async function clearAll() { await del(OLD); await del(META); await del(PROG); await del(MAXK); await del(LAST); await del(DEL); }

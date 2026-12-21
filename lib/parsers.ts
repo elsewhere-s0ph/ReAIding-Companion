@@ -1,8 +1,9 @@
 import JSZip from "jszip";
 import { initMobiFile, initKf8File } from "@lingo-reader/mobi-parser";
 import type { Chapter } from "./library";
+import { partialMD5 } from "./kosync";
 
-export type Parsed = { title: string; author: string; cover?: string; chapters: Chapter[] };
+export type Parsed = { title: string; author: string; cover?: string; chapters: Chapter[]; pmd5?: string };
 
 const clean = (s: string) => s.replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
@@ -60,7 +61,9 @@ async function epubCover(zip: JSZip, opf: Document, base: string): Promise<strin
 }
 
 export async function parseEpub(file: File): Promise<Parsed> {
-  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const buf = await file.arrayBuffer();
+  const pmd5 = partialMD5(new Uint8Array(buf)); // impronta alla KOReader: stesso file = stesso libro nel sync
+  const zip = await JSZip.loadAsync(buf);
   const read = async (p: string) => (await zip.file(p)?.async("string")) || "";
   const xml = (s: string) => new DOMParser().parseFromString(s, "application/xml");
 
@@ -78,7 +81,7 @@ export async function parseEpub(file: File): Promise<Parsed> {
     const href = manifest[ref.getAttribute("idref") || ""];
     if (href) items.push(htmlToText(await read(base + decodeURIComponent(href))));
   }
-  return { title, author, cover: await epubCover(zip, opf, base), chapters: finalize(items) };
+  return { title, author, cover: await epubCover(zip, opf, base), chapters: finalize(items), pmd5 };
 }
 
 // MOBI / AZW3 (senza DRM). I file protetti da DRM non vengono letti: non aggiro le protezioni.
@@ -97,6 +100,7 @@ async function mobiCover(book: any): Promise<string | undefined> {
 
 export async function parseMobi(file: File): Promise<Parsed> {
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const pmd5 = partialMD5(bytes); // impronta alla KOReader (vale anche per MOBI/AZW3)
   let book: any;
   try { book = await initMobiFile(bytes); } catch { book = await initKf8File(bytes); }
   const meta = book.getMetadata();
@@ -108,5 +112,5 @@ export async function parseMobi(file: File): Promise<Parsed> {
   const author = Array.isArray(meta.author) ? meta.author.join(", ") : meta.author || "";
   const cover = await mobiCover(book);
   book.destroy?.();
-  return { title: meta.title || file.name.replace(/\.[^.]+$/, ""), author, cover, chapters: finalize(items) };
+  return { title: meta.title || file.name.replace(/\.[^.]+$/, ""), author, cover, chapters: finalize(items), pmd5 };
 }

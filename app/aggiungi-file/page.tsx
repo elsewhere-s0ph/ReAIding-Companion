@@ -48,7 +48,7 @@ export default function AggiungiFile() {
         if (name.endsWith(".epub")) parsed = await parseEpub(f);
         else if (name.endsWith(".mobi") || name.endsWith(".azw3")) parsed = await parseMobi(f);
         if (!parsed || parsed.chapters.length === 0) throw new Error("empty");
-        await saveWork({ id: crypto.randomUUID(), title: parsed.title, author: parsed.author, kind: "libro", cover: parsed.cover, chapters: parsed.chapters, current: 1, maxRead: 1, createdAt: Date.now() });
+        await saveWork({ id: crypto.randomUUID(), title: parsed.title, author: parsed.author, kind: "libro", cover: parsed.cover, chapters: parsed.chapters, current: 1, maxRead: 1, createdAt: Date.now(), pmd5: parsed.pmd5 });
         ok++;
       } catch { failed.push(f.name); }
     }
@@ -78,7 +78,7 @@ export default function AggiungiFile() {
 
   async function salva() {
     if (!p) return;
-    await saveWork({ id: crypto.randomUUID(), title: p.title, author: p.author, kind: "libro", cover: p.cover, chapters: p.chapters, current: 1, maxRead: 1, createdAt: Date.now() });
+    await saveWork({ id: crypto.randomUUID(), title: p.title, author: p.author, kind: "libro", cover: p.cover, chapters: p.chapters, current: 1, maxRead: 1, createdAt: Date.now(), pmd5: p.pmd5 });
     setSaved(true);
   }
 
