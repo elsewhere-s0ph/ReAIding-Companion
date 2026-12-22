@@ -200,6 +200,35 @@ export function chapterOfPct(chapters: { n: number; text: string }[], pct: numbe
   return chapters[chapters.length - 1].n;
 }
 
+// Atterraggio del pull: le percentuali delle due app differiscono per costruzione
+// (KOReader ragiona sul suo layout, noi sui caratteri del testo estratto), quindi il
+// capitolo mappato può scivolare in avanti di uno. Si atterra un po' PRIMA del punto
+// mappato: mezzo capitolo di rilettura al peggio, MAI un capitolo oltre il punto letto.
+export const KS_LAND_BIAS = 0.02;
+
+// Il progress che VIAGGIA sul server deve essere leggibile da KOReader, che al pull salta
+// usando proprio quel campo come XPointer crengine (verificato sui sorgenti e sui test di
+// koreader: /body[1]/DocFragment[N]/body[1]/... punta alla cima dell'N-esimo item dello
+// spine). Per i capitoli col frammento noteso mandiamo l'XPointer della cima del loro
+// frammento: il dispositivo KOReader atterra all'inizio del capitolo, come il nostro.
+// Senza frammento (MOBI, o capitoli che abbiamo diviso noi da un file unico) si manda il
+// formato interno: KOReader non ci salterà, ma tutto il resto del sync funziona uguale.
+export function ksProgress(ch: { n: number; frag?: number }): string {
+  return ch.frag ? "/body[1]/DocFragment[" + ch.frag + "]/body[1]" : JSON.stringify({ ch: ch.n, chars: 0 });
+}
+
+// Se il progress in arrivo è un XPointer crengine (lo è sempre quando arriva da KOReader),
+// il suo numero di frammento dice ESATTAMENTE in quale item dello spine sta il dispositivo:
+// se i nostri capitoli conoscono i frammenti, atterriamo sul capitolo giusto SENZA alcuno
+// sfasamento percentuale. Frammento non riconosciuto (record nostro, o libri senza frag):
+// ritorna null e il chiamante cade sulla mappa percentuale (col suo bias prudente).
+export function chapterOfProgress(chapters: { n: number; frag?: number }[], progress: string): number | null {
+  const m = /^\/body(?:\[1\])?\/DocFragment\[(\d+)\]/.exec(progress || "");
+  if (!m) return null;
+  const c = chapters.find((x) => x.frag === Number(m[1]));
+  return c ? c.n : null;
+}
+
 // --- Push mentre si legge: mai più spesso di ogni 30 s (come il debounce di KOReader)
 // e solo se la percentuale è davvero cambiata. Gli errori sono silenziosi.
 let lastAt = 0;

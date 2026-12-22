@@ -27,10 +27,10 @@ function splitText(raw: string): Chapter[] {
   return out;
 }
 
-function finalize(items: { text: string; head?: string }[]): Chapter[] {
+function finalize(items: { text: string; head?: string; frag?: number }[]): Chapter[] {
   const kept = items.filter((x) => x.text.length >= 300);
-  if (kept.length >= 2) return kept.map((x, k) => ({ n: k + 1, title: x.head || "Capitolo " + (k + 1), text: x.text }));
-  return splitText(kept.map((x) => x.text).join("\n\n"));
+  if (kept.length >= 2) return kept.map((x, k) => ({ n: k + 1, title: x.head || "Capitolo " + (k + 1), text: x.text, frag: x.frag }));
+  return splitText(kept.map((x) => x.text).join("\n\n")); // senza frammenti (libro in un file solo o diviso da noi): il sync KOReader resta solo in percentuale
 }
 
 // Riduce la copertina (circa 240 px di larghezza) per occupare poco spazio
@@ -76,10 +76,12 @@ export async function parseEpub(file: File): Promise<Parsed> {
   const manifest: Record<string, string> = {};
   Array.from(opf.getElementsByTagName("item")).forEach((it) => { manifest[it.getAttribute("id") || ""] = it.getAttribute("href") || ""; });
 
-  const items: { text: string; head?: string }[] = [];
+  const items: { text: string; head?: string; frag?: number }[] = [];
+  let frag = 0; // 1-based: la posizione nello spine è il numero del DocFragment di crengine, quello che KOReader usa negli XPointer
   for (const ref of Array.from(opf.getElementsByTagName("itemref"))) {
+    frag++;
     const href = manifest[ref.getAttribute("idref") || ""];
-    if (href) items.push(htmlToText(await read(base + decodeURIComponent(href))));
+    if (href) items.push({ ...htmlToText(await read(base + decodeURIComponent(href))), frag });
   }
   return { title, author, cover: await epubCover(zip, opf, base), chapters: finalize(items), pmd5 };
 }

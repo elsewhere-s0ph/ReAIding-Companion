@@ -1,6 +1,6 @@
 import { get, set, del } from "idb-keyval";
 
-export type Chapter = { n: number; title: string; text: string };
+export type Chapter = { n: number; title: string; text: string; frag?: number }; // frag = posizione del capitolo nello spine EPUB (1-based): serve al sync KOReader per costruire XPointer leggibili da KOReader
 export type Work = {
   id: string; title: string; author: string; kind: string; cover?: string;
   chapters: Chapter[];
@@ -119,5 +119,13 @@ export async function setPmd5(id: string, pmd5: string) {
   if (!one) return;
   one.pmd5 = pmd5;
   await set(META, all);
+}
+// Aggiorna i capitoli di un libro già importato: «Collega il file EPUB» lo usa per
+// annotare i frammenti (spine) di ogni capitolo sui libri aggiunti prima del sync
+export async function setChapters(id: string, chapters: Chapter[]) {
+  await migrate();
+  const all = ((await get(META)) as BookMeta[]) || [];
+  if (!all.some((m) => m.id === id)) return;
+  await set(book(id), chapters);
 }
 export async function clearAll() { await del(OLD); await del(META); await del(PROG); await del(MAXK); await del(LAST); await del(DEL); }

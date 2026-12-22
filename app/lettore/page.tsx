@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { getWork, setLastOpened, setPmd5, setProgress, type Work } from "@/lib/library";
+import { getWork, setChapters, setLastOpened, setPmd5, setProgress, type Work } from "@/lib/library";
+import { parseEpub } from "@/lib/parsers";
 import { chunkWork } from "@/lib/rag";
 import Conversazione from "../conversazione";
 import { Empty, Icon, TopBar } from "../ui";
@@ -15,7 +16,7 @@ import { getSearches, pushSearch } from "@/lib/searchhist";
 import { annotationsMarkdown, bookmarksMarkdown, fileName } from "@/lib/exportnotes";
 import { saveFile } from "@/lib/savefile";
 import { t } from "@/lib/i18n";
-import { chapterOfPct, ksyncOn, ksPull, ksPush, lastSync, loadKSync, partialMD5, pushThrottled, resetThrottle, setLastSync } from "@/lib/kosync";
+import { chapterOfPct, chapterOfProgress, KS_LAND_BIAS, ksyncOn, ksPull, ksPush, ksProgress, lastSync, loadKSync, partialMD5, pushThrottled, resetThrottle, setLastSync } from "@/lib/kosync";
 
 // Aspetto del testo. I campi aggiunti nel tempo si fondono con i default:
 // un salvataggio fatto da una versione vecchia resta valido.
@@ -185,7 +186,9 @@ export default function Lettore() {
           const lpct = total > 0 ? (before / total) * 100 : 0; // alla riapertura sei alla cima del capitolo del segnalibro
           const rpct = rec.percentage * 100;
           if (rpct - lpct <= 1.5) return;
-          const cap2 = chapterOfPct(w.chapters, rec.percentage);
+          // atterraggio: se il record arriva da KOReader il suo XPointer dice il frammento
+          // esatto; altrimenti mappa percentuale con bias prudente (mai oltre il punto letto)
+          const cap2 = chapterOfProgress(w.chapters, rec.progress) ?? chapterOfPct(w.chapters, Math.max(0, rec.percentage - KS_LAND_BIAS));
           if (cap2 <= w.current) return;
           if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: cap2, p: Math.round(rpct) }))) {
             resetThrottle();
@@ -234,7 +237,7 @@ export default function Lettore() {
         let tot = 0, before = 0;
         for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < cn) before += (c.text || "").length; }
         const frac = Math.min(1, Math.max(0, y));
-        pushThrottled(work.id, work.pmd5, JSON.stringify({ ch: cn, chars: Math.floor(frac * ch.text.length) }), tot > 0 ? (before + frac * ch.text.length) / tot : 0);
+        pushThrottled(work.id, work.pmd5, ksProgress(ch), tot > 0 ? (before + frac * ch.text.length) / tot : 0);
       }
     };
     // al cambio capitolo (o al primo avvio) niente salvataggio immediato: la frazione
@@ -252,7 +255,7 @@ export default function Lettore() {
     }
     window.addEventListener("pagehide", save);
     return () => { if (cleanupScroll) cleanupScroll(); window.removeEventListener("pagehide", save); if (timer) clearTimeout(timer); };
-  }, [state, work?.id, n, paged, pg, tp]);
+  }, [state, work, n, paged, pg, tp]); // work intero: dopo «Collega il file EPUB» i capitoli hanno i frammenti e il push diventa XPointer
 
   // Schermo sempre attivo durante la lettura (Wake Lock): si riattiva da solo quando
   // l'app torna in primo piano, e finisce appena esci dal libro
@@ -510,7 +513,19 @@ export default function Lettore() {
     try {
       const d = partialMD5(new Uint8Array(await f.arrayBuffer()));
       await setPmd5(work.id, d);
-      setWork({ ...work, pmd5: d });
+      let next: Work = { ...work, pmd5: d };
+      try {
+        // oltre all'impronta, ricava i frammenti spine dei capitoli: senza quelli il
+        // progress mandato non è un XPointer e KOReader non saprebbe saltarci
+        const parsed = await parseEpub(f);
+        if (parsed.chapters.length === work.chapters.length
+          && parsed.chapters.every((c, k) => c.frag && c.title === work.chapters[k].title)) {
+          const chapters = work.chapters.map((c, k) => ({ ...c, frag: parsed.chapters[k].frag }));
+          await setChapters(work.id, chapters);
+          next = { ...next, chapters };
+        }
+      } catch { /* senza frammenti il sync resta solo in percentuale */ }
+      setWork(next);
       setNote(t("Impronta salvata: libro collegato a KOReader."));
       resetThrottle();
     } catch { setNote(t("Non riesco a leggere questo file.")); }
@@ -525,7 +540,7 @@ export default function Lettore() {
     const frac = Math.min(1, Math.max(0, y));
     let tot = 0, before = 0;
     for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < n) before += (c.text || "").length; }
-    return { progress: JSON.stringify({ ch: n, chars: Math.floor(frac * chapter.text.length) }), pct: tot > 0 ? (before + frac * chapter.text.length) / tot : 0 };
+    return { progress: ksProgress(chapter), pct: tot > 0 ? (before + frac * chapter.text.length) / tot : 0 };
   }
   async function ksPushNow() {
     if (!work || !work.pmd5) return;
@@ -543,7 +558,7 @@ export default function Lettore() {
     const rec = await ksPull(cfg, work.pmd5);
     if (!rec) { setNote(t("KOReader Sync: il server non risponde.")); return; }
     setLastSync(work.id, rec.timestamp, rec.percentage * 100); // visto, qualunque cosa si decida (come all'apertura)
-    const cap2 = chapterOfPct(work.chapters, rec.percentage);
+    const cap2 = chapterOfProgress(work.chapters, rec.progress) ?? chapterOfPct(work.chapters, Math.max(0, rec.percentage - KS_LAND_BIAS));
     if (cap2 <= n) { setNote(t("Nessuna posizione più avanti su KOReader.")); return; }
     if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: cap2, p: Math.round(rec.percentage * 100) }))) {
       resetThrottle();
