@@ -15,7 +15,7 @@ import { getSearches, pushSearch } from "@/lib/searchhist";
 import { annotationsMarkdown, bookmarksMarkdown, fileName } from "@/lib/exportnotes";
 import { saveFile } from "@/lib/savefile";
 import { t } from "@/lib/i18n";
-import { chapterOfPct, ksyncOn, ksPull, lastSync, loadKSync, partialMD5, pushThrottled, resetThrottle, setLastSync } from "@/lib/kosync";
+import { chapterOfPct, ksyncOn, ksPull, ksPush, lastSync, loadKSync, partialMD5, pushThrottled, resetThrottle, setLastSync } from "@/lib/kosync";
 
 // Aspetto del testo. I campi aggiunti nel tempo si fondono con i default:
 // un salvataggio fatto da una versione vecchia resta valido.
@@ -111,6 +111,7 @@ export default function Lettore() {
   const colWRef = useRef(0); // larghezza REALE (frazionaria) della colonna: clientWidth arrotonda all'intero e lo sfasamento si accumula pagina dopo pagina
   const posNRef = useRef(-1); // capitolo dell'ultimo savePos: cambiando capitolo la frazione del vecchio non deve finire nello Shield del nuovo
   const linkInput = useRef<HTMLInputElement>(null); // file EPUB da collegare a KOReader Sync (libri aggiunti prima del sync)
+  const goRef = useRef<(next: number, to?: { y?: number; find?: boolean; ann?: string }, fromSync?: boolean) => void>(() => {}); // go() fresco d'ogni render: il pull all'apertura parte da una closure dove work è ancora null
   const autoMem = useAutoMemStatus();
   const rateWait = useRateWait();
   // conferma visibile quando l'analisi automatica completa un giro senza errori
@@ -188,7 +189,7 @@ export default function Lettore() {
           if (cap2 <= w.current) return;
           if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: cap2, p: Math.round(rpct) }))) {
             resetThrottle();
-            go(cap2, undefined, true);
+            goRef.current(cap2, undefined, true);
           }
         });
       }
@@ -514,6 +515,42 @@ export default function Lettore() {
       resetThrottle();
     } catch { setNote(t("Non riesco a leggere questo file.")); }
   }
+
+  // --- KOReader Sync a mano (pannello Aa): manda e prendi la posizione quando vuoi ---
+  function ksPosNow(): { progress: string; pct: number } | null {
+    if (!work || !chapter) return null;
+    const el = articleRef.current;
+    if (!el) return null;
+    const y = paged ? Math.min(1, (pg + 1) / Math.max(1, tp)) : Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
+    const frac = Math.min(1, Math.max(0, y));
+    let tot = 0, before = 0;
+    for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < n) before += (c.text || "").length; }
+    return { progress: JSON.stringify({ ch: n, chars: Math.floor(frac * chapter.text.length) }), pct: tot > 0 ? (before + frac * chapter.text.length) / tot : 0 };
+  }
+  async function ksPushNow() {
+    if (!work || !work.pmd5) return;
+    const cfg = loadKSync();
+    const pos = ksPosNow();
+    if (!cfg || !pos) return;
+    const ts = await ksPush(cfg, work.pmd5, pos.progress, pos.pct);
+    if (ts > 0) { setLastSync(work.id, ts, pos.pct * 100); resetThrottle(); setNote(t("Posizione mandata a KOReader Sync.")); }
+    else setNote(t("KOReader Sync: il server non risponde."));
+  }
+  async function ksPullNow() {
+    if (!work || !work.pmd5) return;
+    const cfg = loadKSync();
+    if (!cfg) return;
+    const rec = await ksPull(cfg, work.pmd5);
+    if (!rec) { setNote(t("KOReader Sync: il server non risponde.")); return; }
+    setLastSync(work.id, rec.timestamp, rec.percentage * 100); // visto, qualunque cosa si decida (come all'apertura)
+    const cap2 = chapterOfPct(work.chapters, rec.percentage);
+    if (cap2 <= n) { setNote(t("Nessuna posizione più avanti su KOReader.")); return; }
+    if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: cap2, p: Math.round(rec.percentage * 100) }))) {
+      resetThrottle();
+      setPanel(null); // il salto si vede sul libro, non dietro il pannello
+      goRef.current(cap2, undefined, true);
+    }
+  }
   function saveLook(l: Look) {
     // con "solo per questo libro" attivo l'aspetto si salva sul libro, non sul default
     try { localStorage.setItem(own && work ? lookKey(work.id) : "rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
@@ -627,6 +664,7 @@ export default function Lettore() {
     if (!to?.find) setHl("");
     setJump((j) => ({ tick: j.tick + 1, ...to }));
   }
+  goRef.current = go; // ogni render: la versione con lo stato fresco (niente closure stantie per chi chiama da effetti o da async)
   function resize(d: number) {
     const s = Math.min(30, Math.max(14, size + d)); setSize(s);
     try { localStorage.setItem("rc_font", String(s)); } catch { /* ignora */ }
@@ -877,9 +915,13 @@ export default function Lettore() {
             {ksyncOn() && (
               <div className="border-t border-outline-variant pt-3">
                 <p className="text-sm font-bold">{t("KOReader Sync")}</p>
-                {work.pmd5 ? (
+                {work.pmd5 ? (<>
                   <p className="mt-1 text-xs text-on-surface-variant">{t("Libro collegato: KOReader lo riconosce come lo stesso file.")}</p>
-                ) : (<>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button onClick={ksPushNow} className="btn btn-tonal btn-sm">{t("Manda posizione")}</button>
+                    <button onClick={ksPullNow} className="btn btn-tonal btn-sm">{t("Prendi posizione")}</button>
+                  </div>
+                </>) : (<>
                   <p className="mt-1 text-xs text-on-surface-variant">{t("Questo libro è stato aggiunto prima del sync: collega una volta sola il suo file EPUB, così KOReader lo riconosce.")}</p>
                   <button onClick={() => linkInput.current?.click()} className="btn btn-tonal btn-sm mt-2">{t("Collega il file EPUB")}</button>
                 </>)}
@@ -917,90 +959,3 @@ export default function Lettore() {
                     <button onClick={() => { go(b.chapter, { y: b.y }); setPanel(null); }} className="min-w-0 flex-1 rounded-2xl p-2 text-left hover:bg-on-surface/5">
                       <span className="block text-xs font-bold text-primary">{t("Cap. {n}", { n: b.chapter })}</span>
                       <span className="block truncate text-sm text-on-surface-variant">{b.label}</span></button>
-                    <button onClick={() => removeBookmark(b.id)} aria-label={t("Elimina segnalibro")} className="icon-btn shrink-0"><Icon name="trash" /></button>
-                  </li>))}
-              </ul>}
-          </>)}
-          {panel === "ann" && (<>
-            <button onClick={openChapterNote} className="btn btn-tonal w-full"><Icon name="bulb" className="h-5 w-5" />{t("Nota su questo capitolo")}</button>
-            {visibleAnn(anns).length > 0 && (
-              <button onClick={esportaAnn} className="btn btn-outlined btn-sm w-full"><Icon name="download" className="h-4 w-4" />{t("Esporta annotazioni")}</button>
-            )}
-            {note && <p role="status" className="text-sm text-on-surface-variant">{note}</p>}
-            {visibleAnn(anns).length === 0 ? <p className="text-sm text-on-surface-variant">{t("Nessuna annotazione. Seleziona una frase nel testo per evidenziarla o aggiungere una nota.")}</p> :
-              <ul className="max-h-64 space-y-1 overflow-auto">
-                {visibleAnn(anns).map((a) => (
-                  <li key={a.id} className="flex items-center gap-1">
-                    <button onClick={() => goToAnn(a)} className="min-w-0 flex-1 rounded-2xl p-2 text-left hover:bg-on-surface/5">
-                      <span className="block text-xs font-bold text-primary">{t("Cap. {n}", { n: a.chapter })}</span>
-                      <span className="block truncate text-sm text-on-surface-variant">{a.kind === "note" ? t("Nota del capitolo") + " \u00b7 " + a.note : a.quote + (a.note ? " \u00b7 " + a.note : "")}</span></button>
-                    <button onClick={() => removeAnn(a.id)} aria-label={t("Elimina annotazione")} className="icon-btn shrink-0"><Icon name="trash" /></button>
-                  </li>))}
-              </ul>}
-          </>)}
-          </section>
-        </>
-      )}
-
-      {((autoMem.running && autoMem.chapter > 0) || autoMem.error || memDone !== null) && (pillTop !== null || pillBottom !== null) && (
-        <div role="status" onClick={() => { if (autoMem.error) dismissAutoMemError(); }} style={pillTop !== null ? { top: pillTop } : { bottom: pillBottom ?? 86 }} className={`fixed left-1/2 z-40 flex max-w-[min(68ch,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-full bg-surface-container/95 px-3 py-1 text-xs text-on-surface-variant shadow-[0_6px_28px_rgb(0_0_0/0.25)] backdrop-blur${autoMem.error ? " cursor-pointer" : ""}`}>
-          {autoMem.error ? (
-            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{t("Analisi automatica sospesa: {e}", { e: autoMem.error })}</span></>
-          ) : autoMem.running ? (
-            rateWait > 0 ? <span className="min-w-0 truncate">{t("Limite API: riprendo tra {s} s.", { s: rateWait })}</span> : <><Icon name="shield" className="h-4 w-4 shrink-0 animate-pulse" /><span className="min-w-0 truncate">{t("Analisi del capitolo {n} in corso...", { n: autoMem.chapter })}</span></>
-          ) : (
-            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{t("Memoria aggiornata fino al capitolo {n}.", { n: memDone ?? 0 })}</span></>
-          )}
-        </div>
-      )}
-      {n < maxRead && (
-        <div className="banner mx-auto mt-4 flex max-w-[68ch] items-center justify-between gap-3 text-sm">
-          <span className="flex items-center gap-2"><Icon name="shield" className="h-4 w-4 shrink-0" />{t("Stai rileggendo: l'AI conosce il libro fino al capitolo {n}.", { n: maxRead })}</span>
-          <button onClick={() => go(maxRead)} className="btn btn-text btn-sm shrink-0">{t("Vai al {n}", { n: maxRead })}</button>
-        </div>
-      )}
-      <article ref={articleRef} onMouseUp={() => setTimeout(selEnd, 50)} onTouchEnd={() => setTimeout(selEnd, 400)} onPointerDown={pgDown} onPointerUp={pgUp} onPointerCancel={() => { downRef.current = null; }} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""} ${paged ? "overflow-hidden rc-paged-host" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
-        {/* in modalità a pagine questo contenitore scorre in colonne (una per pagina) */}
-        <div className={paged ? "rc-paged" : ""}>
-        <h2 className="text-[1.9rem] font-bold leading-tight" style={{ fontFamily: FONTS[look.font].stack }}>{chapter.title}</h2>
-        {chapterNote && (
-          <blockquote onClick={openChapterNote} className="mt-3 cursor-pointer rounded-2xl bg-primary-container/60 p-3 text-sm italic">
-            <span className="mb-1 flex items-center gap-1.5 text-xs font-bold not-italic"><Icon name="bulb" className="h-4 w-4" />{t("Nota del capitolo")}</span>
-            {chapterNote.note}
-          </blockquote>
-        )}
-        <div className={`mt-5 rc-text rc-para-${look.para} ${look.justify ? "rc-justify" : ""}`} style={{ fontFamily: FONTS[look.font].stack, fontSize: size, lineHeight: look.lh }}>
-          {parags}
-        </div>
-        <div className="mt-10 flex flex-wrap justify-between gap-3 rc-chapnav">
-          <button onClick={() => go(n - 1)} disabled={n <= 1} className="btn btn-outlined"><Icon name="prev" className="h-5 w-5" />{t("Precedente")}</button>
-          <button onClick={() => go(n + 1)} disabled={n >= total} className="btn btn-filled">{t("Capitolo successivo")}<Icon name="next" className="h-5 w-5" /></button>
-        </div>
-        </div>
-      </article>
-
-      {!immerse && <div ref={botRef} className="fixed inset-x-0 bottom-0 z-40">
-        {open && (
-          <section aria-label={t("Chiedi all'AI")} className="mx-3 mb-2 max-w-3xl rounded-[32px] bg-surface-container px-4 pb-3 pt-3 shadow-[0_6px_28px_rgb(0_0_0/0.25)] md:mx-auto md:px-6">
-            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-outline-variant" aria-hidden />
-            <div className="flex items-center justify-between">
-              <h3 className="font-sans text-lg font-bold">{t("Chiedi all'AI")}</h3>
-              <button onClick={() => setOpen(false)} aria-label={t("Chiudi")} className="icon-btn"><Icon name="close" /></button>
-            </div>
-            <Conversazione work={work} current={maxRead} chunks={chunks} maxHeight="34dvh" />
-          </section>
-        )}
-        <div className="px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="float-bar mx-auto flex max-w-3xl items-center gap-1 px-2 py-2">
-            <button onClick={() => go(n - 1)} disabled={n <= 1} aria-label={t("Capitolo precedente")} className="icon-btn"><Icon name="prev" /></button>
-            <select value={n} onChange={(e) => go(Number(e.target.value))} aria-label={t("Vai al capitolo")} className="select min-w-0 flex-1 rounded-full border-transparent bg-surface-lowest/60 text-sm font-medium">
-              {work.chapters.map((c) => <option key={c.n} value={c.n}>{c.n}. {c.title.slice(0, 32)}</option>)}
-            </select>
-            <button onClick={() => go(n + 1)} disabled={n >= total} aria-label={t("Capitolo successivo")} className="icon-btn"><Icon name="next" /></button>
-            <button onClick={() => setOpen(!open)} aria-expanded={open} className="btn btn-filled ml-1 min-h-[52px] px-5"><Icon name="chat" className="h-5 w-5" /><span className="hidden sm:inline">{open ? t("Chiudi") : t("Chiedi all'AI")}</span></button>
-          </div>
-        </div>
-      </div>}
-    </main>
-  );
-}
