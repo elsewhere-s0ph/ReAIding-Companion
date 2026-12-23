@@ -568,4 +568,5 @@ export const EN: Record<string, string> = {
   "Questo libro è stato aggiunto prima del sync: collega una volta sola il suo file EPUB, così KOReader lo riconosce.": "This book was added before sync: link its EPUB file just once, so KOReader can recognize it.",
   "Impronta salvata: libro collegato a KOReader.": "Fingerprint saved: book linked to KOReader.",
   "Non riesco a leggere questo file.": "I cannot read this file.",
+  "Posizione non sovrascritta: sul server c'è già una posizione più avanti o più precisa.": "Position not overwritten: the server already holds a further or more precise one.",
 };
