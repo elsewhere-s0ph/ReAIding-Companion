@@ -16,7 +16,8 @@ import { getSearches, pushSearch } from "@/lib/searchhist";
 import { annotationsMarkdown, bookmarksMarkdown, fileName } from "@/lib/exportnotes";
 import { saveFile } from "@/lib/savefile";
 import { t } from "@/lib/i18n";
-import { chapterOfPct, KS_LAND_BIAS, ksyncOn, ksLanding, ksPull, ksProgress, ksPushGuarded, lastSync, loadKSync, partialMD5, pushThrottled, resetThrottle, setLastSync, type KSyncRec } from "@/lib/kosync";
+import { chapterOfPct, KS_LAND_BIAS, ksyncOn, ksLanding, ksPull, ksPushGuarded, lastSync, loadKSync, partialMD5, pushThrottled, resetThrottle, setLastSync, type KSyncRec } from "@/lib/kosync";
+import { saveSpine } from "@/lib/kox";
 
 // Aspetto del testo. I campi aggiunti nel tempo si fondono con i default:
 // un salvataggio fatto da una versione vecchia resta valido.
@@ -176,7 +177,7 @@ export default function Lettore() {
       // (e per i record di un altro reAIding, al punto esatto dentro il capitolo).
       const cfg = loadKSync();
       if (cfg && w.pmd5) {
-        ksPull(cfg, w.pmd5).then((rec) => {
+        ksPull(cfg, w.pmd5).then(async (rec) => {
           if (!rec) return;
           const last = lastSync(w.id);
           if (last && rec.timestamp <= last.ts) return;
@@ -186,12 +187,15 @@ export default function Lettore() {
           for (const c of w.chapters) if (c.n < w.current) before += (c.text || "").length;
           const lpct = total > 0 ? (before / total) * 100 : 0; // alla riapertura sei alla cima del capitolo del segnalibro
           const rpct = rec.percentage * 100;
-          if (rpct - lpct <= 1.5) return;
           // atterraggio: capitolo esatto dal frammento dell'XPointer (o dalla mappa
-          // percentuale col bias); se il record viene da un altro reAIding, anche la
-          // frazione esatta dentro il capitolo
-          const land = ksOffer(w.chapters, rec, w.current, 0);
+          // percentuale col bias); se la posizione si risolve al carattere, anche la
+          // frazione esatta dentro il capitolo (KOReader o altri reAIding con la mappa)
+          const land = await ksOffer(w.id, w.chapters, rec, w.current, 0, 0);
           if (!land) return;
+          // salto di CAPITOLO: serve il margine fisiologico dell'1,5% (le percentuali
+          // delle due app non sono confrontabili); NELLO STESSO capitolo il confronto
+          // è al carattere: se è più avanti lo è davvero, niente margine necessario
+          if (land.cap > w.current && rpct - lpct <= 1.5) return;
           if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: land.cap, p: Math.round(rpct) }))) {
             resetThrottle();
             goRef.current(land.cap, land.frac !== null ? { y: land.frac } : undefined, true);
@@ -524,6 +528,7 @@ export default function Lettore() {
           && parsed.chapters.every((c, k) => c.frag && c.title === work.chapters[k].title)) {
           const chapters = work.chapters.map((c, k) => ({ ...c, frag: parsed.chapters[k].frag }));
           await setChapters(work.id, chapters);
+          await saveSpine(work.id, parsed.spineXhtml); // la mappa capitolo↔DOM: il sync esatto al carattere
           next = { ...next, chapters };
         }
       } catch { /* senza frammenti il sync resta solo in percentuale */ }
@@ -534,7 +539,7 @@ export default function Lettore() {
   }
 
   // --- KOReader Sync a mano (pannello Aa): manda e prendi la posizione quando vuoi ---
-  function ksPosNow(): { progress: string; pct: number; frac: number; chars: number } | null {
+  function ksPosNow(): { pct: number; frac: number; chars: number } | null {
     if (!work || !chapter) return null;
     const el = articleRef.current;
     if (!el) return null;
@@ -543,26 +548,34 @@ export default function Lettore() {
     let tot = 0, before = 0;
     for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < n) before += (c.text || "").length; }
     const chars = Math.floor(frac * chapter.text.length);
-    return { progress: ksProgress(chapter, chars), pct: tot > 0 ? (before + frac * chapter.text.length) / tot : 0, frac, chars };
+    return { pct: tot > 0 ? (before + frac * chapter.text.length) / tot : 0, frac, chars };
   }
   // Atterraggio dal record remoto: capitolo (dal frammento dell'XPointer, o dalla mappa
-  // percentuale col bias prudente) e, SOLO per i record nostri, la frazione esatta dentro
-  // il capitolo. myFrac = dove sei adesso dentro il capitolo myN: serve a offrire il salto
-  // anche quando l'altro dispositivo è più avanti NELLO STESSO capitolo. Per KOReader la
-  // frazione non si può sapere (sta dentro il suo XPointer): lì si salta solo di capitolo.
-  function ksOffer(chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>, myN: number, myFrac: number): { cap: number; frac: number | null } | null {
-    const land = ksLanding(chapters, rec) ?? { cap: chapterOfPct(chapters, Math.max(0, rec.percentage - KS_LAND_BIAS)), frac: null as number | null };
+  // percentuale col bias prudente) e, quando la mappa capitolo↔DOM c'è, il punto ESATTO
+  // dentro il capitolo (off), di KOReader o di un altro reAIding. myChars = dove sei
+  // adesso dentro il capitolo myN: NELLO STESSO capitolo si offre il salto solo se il
+  // punto remoto è più avanti di almeno 40 caratteri (altrimenti siamo noi più avanti);
+  // senza punto esatto si torna al confronto approssimato di una volta.
+  async function ksOffer(bookId: string, chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>, myN: number, myFrac: number, myChars: number): Promise<{ cap: number; frac: number | null } | null> {
+    const land = (await ksLanding(bookId, chapters, rec)) ?? { cap: chapterOfPct(chapters, Math.max(0, rec.percentage - KS_LAND_BIAS)), frac: null as number | null, off: null as number | null };
     if (land.cap < myN) return null;
-    if (land.cap === myN && (land.frac === null || land.frac <= myFrac + 0.02)) return null;
+    if (land.cap === myN) {
+      if (land.off !== null) {
+        if (land.off <= myChars + 40) return null; // siamo noi più avanti (o pari): non si torna indietro
+        return land; // punto esatto più avanti: si offre (il confronto è al carattere, niente margine percentuale)
+      }
+      if (land.frac === null || land.frac <= myFrac + 0.02) return null; // punto interno non noto: prudenza
+    }
     return land;
   }
   async function ksPushNow() {
     if (!work || !work.pmd5) return;
     const cfg = loadKSync();
     const pos = ksPosNow();
-    if (!cfg || !pos) return;
-    // anche a mano non si sovrascrive una posizione più avanti o più precisa (planKsPush)
-    const r = await ksPushGuarded(cfg, work.pmd5, work.chapters, { n, pct: pos.pct, chars: pos.chars }, pos.progress);
+    if (!cfg || !pos || !chapter) return;
+    // anche a mano non si sovrascrive una posizione più avanti o più precisa (planKsPush);
+    // il progress lo calcola ksPushGuarded (deep, se la mappa c'è)
+    const r = await ksPushGuarded(cfg, work.id, work.pmd5, work.chapters, chapter, { n, pct: pos.pct, chars: pos.chars });
     if (r.pushed) { setLastSync(work.id, r.ts, pos.pct * 100); resetThrottle(); setNote(t("Posizione mandata a KOReader Sync.")); return; }
     setNote(t(r.reason === "error" ? "KOReader Sync: il server non risponde." : "Posizione non sovrascritta: sul server c'è già una posizione più avanti o più precisa."));
   }
@@ -574,7 +587,7 @@ export default function Lettore() {
     if (!rec) { setNote(t("KOReader Sync: il server non risponde.")); return; }
     setLastSync(work.id, rec.timestamp, rec.percentage * 100); // visto, qualunque cosa si decida (come all'apertura)
     const pos = ksPosNow();
-    const land = ksOffer(work.chapters, rec, n, pos ? pos.frac : 0);
+    const land = await ksOffer(work.id, work.chapters, rec, n, pos ? pos.frac : 0, pos ? pos.chars : 0);
     if (!land) { setNote(t("Nessuna posizione più avanti su KOReader.")); return; }
     if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: land.cap, p: Math.round(rec.percentage * 100) }))) {
       resetThrottle();

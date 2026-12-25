@@ -3,7 +3,10 @@ import { initMobiFile, initKf8File } from "@lingo-reader/mobi-parser";
 import type { Chapter } from "./library";
 import { partialMD5 } from "./kosync";
 
-export type Parsed = { title: string; author: string; cover?: string; chapters: Chapter[]; pmd5?: string };
+export type Parsed = { title: string; author: string; cover?: string; chapters: Chapter[]; pmd5?: string; spineXhtml?: { f: number; h: string }[] };
+// spineXhtml: l'XHTML grezzo degli item dello spine di ogni EPUB. Serve al sync ESATTO
+// con KOReader (lib/kox.ts): ri-costruisce il DOM come lo vede crengine per puntare la
+// posizione al carattere dentro il capitolo, non solo alla sua cima.
 
 const clean = (s: string) => s.replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
@@ -77,13 +80,18 @@ export async function parseEpub(file: File): Promise<Parsed> {
   Array.from(opf.getElementsByTagName("item")).forEach((it) => { manifest[it.getAttribute("id") || ""] = it.getAttribute("href") || ""; });
 
   const items: { text: string; head?: string; frag?: number }[] = [];
+  const spineXhtml: { f: number; h: string }[] = [];
   let frag = 0; // 1-based: la posizione nello spine è il numero del DocFragment di crengine, quello che KOReader usa negli XPointer
   for (const ref of Array.from(opf.getElementsByTagName("itemref"))) {
     frag++;
     const href = manifest[ref.getAttribute("idref") || ""];
-    if (href) items.push({ ...htmlToText(await read(base + decodeURIComponent(href))), frag });
+    if (href) {
+      const h = await read(base + decodeURIComponent(href)); // letto una volta sola: testo e mappa dallo stesso sorgente
+      spineXhtml.push({ f: frag, h });
+      items.push({ ...htmlToText(h), frag });
+    }
   }
-  return { title, author, cover: await epubCover(zip, opf, base), chapters: finalize(items), pmd5 };
+  return { title, author, cover: await epubCover(zip, opf, base), chapters: finalize(items), pmd5, spineXhtml };
 }
 
 // MOBI / AZW3 (senza DRM). I file protetti da DRM non vengono letti: non aggiro le protezioni.

@@ -14,6 +14,7 @@
 // non lascia mai il dispositivo (come in KOReader). Acc: application/vnd.koreader.v1+json.
 
 import { appEnv, nativePlugin } from "./appenv";
+import { xpFor as koxXp, offForXp as koxOff } from "./kox";
 
 // --- MD5 puro, senza dipendenze (SubtleCrypto non lo include) ---
 const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
@@ -211,17 +212,26 @@ export const KS_LAND_BIAS = 0.02;
 
 // Il progress che VIAGGIA sul server deve essere leggibile da KOReader, che al pull salta
 // usando proprio quel campo come XPointer crengine (verificato sui sorgenti e sui test di
-// koreader: /body[1]/DocFragment[N]/body[1]/... punta alla cima dell'N-esimo item dello
-// spine). Per i capitoli col frammento mandiamo l'XPointer della cima del loro frammento:
-// il dispositivo KOReader atterra all'inizio del capitolo, come il nostro. La cima è il
-// massimo che sappiamo costruire (crengine numera i nodi del DOM, non i caratteri), e per
-// questo ogni push passa da planKsPush: la nostra cima non sovrascrive MAI una posizione
-// più avanti o più precisa già sul server. Senza frammento (MOBI, o capitoli che abbiamo
-// diviso noi da un file unico) si manda il formato interno con i caratteri precisi:
-// KOReader non ci salterà (e la sua posizione non si tocca, vedi planKsPush), ma gli
-// altri dispositivi reAIding atterranno al punto esatto.
+// koreader: /body[1]/DocFragment[N]/body[1]/.../text()[j].k). Con la mappa capitolo↔DOM
+// (lib/kox.ts) mandiamo l'XPointer PROFONDO: il punto esatto dentro il capitolo, uguale
+// a come lo scrive KOReader. Senza mappa (MOBI, capitoli divisi da noi, libri importati
+// prima di questa versione e mai ri-collegati) degradiamo: XPointer alla cima del
+// frammento, o formato interno {ch, chars} per i libri senza frammento (KOReader non ci
+// salta, ma gli altri dispositivi reAIding sì). In ogni caso il push passa da
+// planKsPush: la nostra posizione non sovrascrive MAI una più avanti già sul server.
 export function ksProgress(ch: { n: number; frag?: number }, chars = 0): string {
   return ch.frag ? "/body[1]/DocFragment[" + ch.frag + "]/body[1]" : JSON.stringify({ ch: ch.n, chars });
+}
+
+// Il progress da MANDARE: XPointer PROFONDO (il punto esatto dentro il capitolo, come
+// sa fare KOReader) quando la mappa capitolo↔DOM c'è (lib/kox.ts: EPUB importati o
+// collegati con questa versione), altrimenti il formato ridotto di ksProgress.
+export async function ksProgressFor(bookId: string, ch: { n: number; frag?: number; text?: string }, chars: number): Promise<string> {
+  if (ch.frag && ch.text) {
+    const deep = await koxXp(bookId, ch.frag, ch.text, chars);
+    if (deep) return deep;
+  }
+  return ksProgress(ch, chars);
 }
 
 // Se il progress in arrivo è un XPointer crengine (lo è sempre quando arriva da KOReader),
@@ -234,51 +244,57 @@ export function ksXpFrag(progress: string): number | null {
 // profondo) è un record NOSTRO: KOReader punta sempre dentro un nodo di testo, più a fondo.
 const KS_OWN_XP = /^\/body(?:\[1\])?\/DocFragment\[\d+\]\/body\[1\]$/;
 
-// Atterraggio del pull: dal record remoto ricava il capitolo e, quando il record è nostro,
-// anche la frazione esatta dentro il capitolo. I casi:
-// - XPointer col frammento noto → capitolo ESATTO, zero sfasamento percentuale. Se il
-//   puntatore ha la nostra forma (KS_OWN_XP) il record è nostro e la percentuale viaggia
-//   nel nostro modello: la frazione si ricava dai caratteri, atterraggio al punto esatto.
-//   Se invece scende dentro i nodi è la posizione ESATTA di KOReader: si atterra in cima
-//   al capitolo (prudente: le percentuali dei due mondi non sono confrontabili).
+// Atterraggio del pull: dal record remoto ricava il capitolo e, quando può, anche il
+// punto ESATTO dentro il capitolo (off = caratteri dal suo inizio; frac = la sua
+// frazione). I casi:
+// - XPointer PROFONDO (KOReader, o un reAIding con la mappa) → capitolo dal frammento,
+//   ESATTO zero sfasamento. Con la mappa del libro l'XPointer si risolve al carattere:
+//   frac e off precisi. Senza mappa: solo il capitolo (si atterra alla cima, prudente).
+// - XPointer con la forma di ksProgress (cima del frammento, niente di più profondo) è
+//   un record NOSTRO pre-mappa: la percentuale viaggia nel nostro modello, la frazione
+//   si stima dai caratteri pesati (come prima, atterraggio approssimato).
 // - JSON {ch, chars} → formato interno (libri senza frammenti): capitolo e caratteri precisi.
 // - Frammento non riconosciuto o formato sconosciuto → null: il chiamante cade sulla mappa
 //   percentuale (col suo bias prudente).
-export function ksLanding(chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>): { cap: number; frac: number | null } | null {
+export type KsLand = { cap: number; frac: number | null; off: number | null };
+export async function ksLanding(bookId: string, chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>): Promise<KsLand | null> {
   const frag = ksXpFrag(rec.progress);
   if (frag !== null) {
     const c = chapters.find((x) => x.frag === frag);
     if (!c) return null;
-    if (!KS_OWN_XP.test((rec.progress || "").trim())) return { cap: c.n, frac: null };
     const len = Math.max(1, (c.text || "").length);
+    if (!KS_OWN_XP.test((rec.progress || "").trim())) {
+      const off = await koxOff(bookId, frag, c.text || "", rec.progress || "");
+      if (off !== null) return { cap: c.n, frac: Math.min(1, Math.max(0, off / len)), off }; // punto esatto, di chiunque sia la penna
+      return { cap: c.n, frac: null, off: null }; // capitolo esatto, punto interno non mappabile
+    }
     let tot = 0, before = 0;
     for (const x of chapters) { tot += (x.text || "").length; if (x.n < c.n) before += (x.text || "").length; }
     const frac = tot > 0 ? (rec.percentage * tot - before) / len : 0;
-    return { cap: c.n, frac: Math.min(1, Math.max(0, frac)) };
+    return { cap: c.n, frac: Math.min(1, Math.max(0, frac)), off: null };
   }
   let j: any = null;
   try { j = JSON.parse(rec.progress || ""); } catch { /* non nostro */ }
   if (j && typeof j.ch === "number" && typeof j.chars === "number" && chapters.some((x) => x.n === j.ch)) {
     const c = chapters.find((x) => x.n === j.ch)!;
-    return { cap: j.ch, frac: Math.min(1, Math.max(0, j.chars / Math.max(1, (c.text || "").length))) };
+    const off = Math.max(0, Math.floor(j.chars));
+    return { cap: j.ch, frac: Math.min(1, Math.max(0, off / Math.max(1, (c.text || "").length))), off };
   }
   return null;
 }
 
 // --- Push che non torna mai indietro ---
-// Il record sul server può essere la posizione ESATTA di un dispositivo KOReader, più
-// dentro di quanto noi possiamo dire (la nostra cima del capitolo). Il protocollo non
-// dice quanto è avanti chi legge: KOReader al pull guarda solo il TIMESTAMP (più recente
-// = "avanti", verificato in getProgress del plugin) e quindi un nostro record recente ma
-// alla CIMA dello stesso capitolo lo riportava indietro di qualche pagina. Prima di
-// scrivere si LEGGE il record e si decide:
+// Il record sul server può essere la posizione ESATTA di un dispositivo KOReader (o di
+// un altro reAIding). Il protocollo non dice quanto è avanti chi legge: KOReader al pull
+// guarda solo il TIMESTAMP (più recente = "avanti", verificato in getProgress del
+// plugin). Prima di scrivere si LEGGE il record e si decide:
 //   XPointer → capitolo per frammento: più avanti del nostro = non si tocca; più indietro
-//              = si manda (la nostra cima è comunque più avanti); STESSO capitolo = non si
-//              manda, salvo record nostro riconoscibile (percentuale confrontabile).
+//              = si manda; STESSO capitolo = confronto al CARATTERE via mappa (senza mappa
+//              non si tocca: la nostra posizione meno precisa non lo può sostituire).
 //   JSON      → formato interno: confronto esatto su capitolo e caratteri.
 //   Altro     → non si tocca (meglio perdere un sync che mandare qualcuno indietro).
 export type KsPlan = "push" | "ahead" | "same" | "unknown";
-export function planKsPush(rec: KSyncRec | null, chapters: { n: number; frag?: number }[], our: { n: number; pct: number; chars: number }): KsPlan {
+export async function planKsPush(bookId: string, rec: KSyncRec | null, chapters: { n: number; text: string; frag?: number }[], our: { n: number; pct: number; chars: number }): Promise<KsPlan> {
   if (!rec) return "push";
   const frag = ksXpFrag(rec.progress);
   if (frag !== null) {
@@ -286,8 +302,10 @@ export function planKsPush(rec: KSyncRec | null, chapters: { n: number; frag?: n
     if (!remote) return "unknown"; // capitoli senza frammenti (o rimappati): la posizione di KOReader non si tocca
     if (remote.n > our.n) return "ahead";
     if (remote.n < our.n) return "push";
-    if (!KS_OWN_XP.test((rec.progress || "").trim())) return "same"; // posizione esatta di KOReader: più dentro della nostra cima
-    return our.pct > rec.percentage ? "push" : "same"; // record nostro: percentuale confrontabile
+    if (KS_OWN_XP.test((rec.progress || "").trim())) return our.pct > rec.percentage ? "push" : "same"; // record nostro pre-mappa: percentuale confrontabile
+    const off = await koxOff(bookId, frag, remote.text || "", rec.progress || ""); // posizione profonda: esatta
+    if (off === null) return "same"; // non mappabile: meglio non toccare
+    return off < our.chars ? "push" : "same";
   }
   let j: any = null;
   try { j = JSON.parse(rec.progress || ""); } catch { /* non nostro */ }
@@ -299,13 +317,15 @@ export function planKsPush(rec: KSyncRec | null, chapters: { n: number; frag?: n
   return "unknown";
 }
 
-// Pull + piano + push in una chiamata: dice se ha scritto e, se no, perché.
+// Pull + piano + push in una chiamata: dice se ha scritto e, se no, perché. Il progress
+// lo calcola qui (deep se c'è la mappa): serve il capitolo corrente e il libro.
 export type KsPushRes = { pushed: boolean; reason: "ok" | "ahead" | "same" | "unknown" | "error"; ts: number };
-export async function ksPushGuarded(cfg: KSyncCfg, doc: string, chapters: { n: number; text: string; frag?: number }[], our: { n: number; pct: number; chars: number }, progress: string): Promise<KsPushRes> {
+export async function ksPushGuarded(cfg: KSyncCfg, bookId: string, doc: string, chapters: { n: number; text: string; frag?: number }[], ch: { n: number; frag?: number; text?: string }, our: { n: number; pct: number; chars: number }): Promise<KsPushRes> {
   const cur = await ksPullRaw(cfg, doc);
   if (cur.status !== 200) return { pushed: false, reason: "error", ts: 0 }; // server muto o auth rifiutata: non si scrive alla cieca
-  const plan = planKsPush(cur.rec, chapters, our);
+  const plan = await planKsPush(bookId, cur.rec, chapters, our);
   if (plan !== "push") return { pushed: false, reason: plan, ts: 0 };
+  const progress = await ksProgressFor(bookId, ch, our.chars);
   const ts = await ksPush(cfg, doc, progress, our.pct);
   return ts > 0 ? { pushed: true, reason: "ok", ts } : { pushed: false, reason: "error", ts: 0 };
 }
@@ -316,14 +336,14 @@ export async function ksPushGuarded(cfg: KSyncCfg, doc: string, chapters: { n: n
 // avanti o più precisa. Gli errori sono silenziosi.
 let lastAt = 0;
 let lastPct = -1;
-export async function pushThrottled(bookId: string, doc: string, chapters: { n: number; text: string; frag?: number }[], ch: { n: number; frag?: number; text?: string }, frac: number, pct: number): Promise<void> {
+export async function pushThrottled(bookId: string, doc: string, chapters: { n: number; text: string; frag?: number }[], ch: { n: number; frag?: number; text: string }, frac: number, pct: number): Promise<void> {
   const cfg = loadKSync();
   if (!cfg) return;
   const now = Date.now();
   if (now - lastAt < 30000 || Math.abs(pct * 100 - lastPct) < 0.5) return; // troppo presto o posizione identica
   lastAt = now;
   const chars = Math.floor(Math.min(1, Math.max(0, frac)) * Math.max(1, (ch.text || "").length));
-  const r = await ksPushGuarded(cfg, doc, chapters, { n: ch.n, pct, chars }, ksProgress(ch, chars));
+  const r = await ksPushGuarded(cfg, bookId, doc, chapters, ch, { n: ch.n, pct, chars });
   if (r.pushed) { lastPct = pct * 100; setLastSync(bookId, r.ts, pct * 100); }
 }
 export function resetThrottle() { lastAt = 0; lastPct = -1; } // dopo un salto di posizione (pull o collegamento): il prossimo push parte subito

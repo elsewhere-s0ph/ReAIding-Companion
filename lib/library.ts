@@ -1,4 +1,5 @@
 import { get, set, del } from "idb-keyval";
+import { delSpine } from "./kox";
 
 export type Chapter = { n: number; title: string; text: string; frag?: number }; // frag = posizione del capitolo nello spine EPUB (1-based): serve al sync KOReader per costruire XPointer leggibili da KOReader
 export type Work = {
@@ -109,6 +110,7 @@ export async function removeWork(id: string, track = true) {
   await del(`mem_${id}`);
   await del(`bm_${id}`);
   await del(`pos_${id}`);
+  await delSpine(id); // la mappa capitolo↔DOM per il sync esatto con KOReader
 }
 // Impronta del file originale (KOReader Sync): si collega a mano per i libri
 // aggiunti prima del sync, che altrimenti KOReader non riconoscerebbe
