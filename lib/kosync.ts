@@ -332,17 +332,17 @@ export async function ksPushGuarded(cfg: KSyncCfg, bookId: string, doc: string, 
 
 // --- Push mentre si legge: mai più spesso di ogni 30 s (come il debounce di KOReader)
 // e solo se la percentuale è davvero cambiata. Prima di scrivere si GUARDA il record sul
-// server (planKsPush): la cima del nostro capitolo non sovrascrive mai una posizione più
-// avanti o più precisa. Gli errori sono silenziosi.
+// server (planKsPush): la nostra posizione non sovrascrive mai una più avanti. Il
+// chiamante passa i CARATTERI del paragrafo in cima alla lettura (il modello vero,
+// non la proporzione sui pixel). Gli errori sono silenziosi.
 let lastAt = 0;
 let lastPct = -1;
-export async function pushThrottled(bookId: string, doc: string, chapters: { n: number; text: string; frag?: number }[], ch: { n: number; frag?: number; text: string }, frac: number, pct: number): Promise<void> {
+export async function pushThrottled(bookId: string, doc: string, chapters: { n: number; text: string; frag?: number }[], ch: { n: number; frag?: number; text: string }, chars: number, pct: number): Promise<void> {
   const cfg = loadKSync();
   if (!cfg) return;
   const now = Date.now();
   if (now - lastAt < 30000 || Math.abs(pct * 100 - lastPct) < 0.5) return; // troppo presto o posizione identica
   lastAt = now;
-  const chars = Math.floor(Math.min(1, Math.max(0, frac)) * Math.max(1, (ch.text || "").length));
   const r = await ksPushGuarded(cfg, bookId, doc, chapters, ch, { n: ch.n, pct, chars });
   if (r.pushed) { lastPct = pct * 100; setLastSync(bookId, r.ts, pct * 100); }
 }

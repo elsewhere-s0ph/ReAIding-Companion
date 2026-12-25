@@ -94,7 +94,7 @@ export default function Lettore() {
   const [pg, setPg] = useState(0);           // pagina corrente del capitolo (0-based)
   const [tp, setTp] = useState(1);           // pagine totali del capitolo corrente
   const [chapFrac, setChapFrac] = useState(0); // frazione del capitolo che stai leggendo (0-1): alimenta la percentuale del libro
-  const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean; ann?: string }>({ tick: 0 });
+  const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean; ann?: string; off?: number }>({ tick: 0 });
   const [anns, setAnns] = useState<Ann[]>([]);
   const [sel, setSel] = useState<{ start: number; end: number; quote: string; x: number; y: number } | null>(null);
   const [edit, setEdit] = useState<Ann | null>(null);
@@ -198,7 +198,7 @@ export default function Lettore() {
           if (land.cap > w.current && rpct - lpct <= 1.5) return;
           if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: land.cap, p: Math.round(rpct) }))) {
             resetThrottle();
-            goRef.current(land.cap, land.frac !== null ? { y: land.frac } : undefined, true);
+            goRef.current(land.cap, land.off !== null ? { off: land.off } : land.frac !== null ? { y: land.frac } : undefined, true);
           }
         });
       }
@@ -243,7 +243,8 @@ export default function Lettore() {
         let tot = 0, before = 0;
         for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < cn) before += (c.text || "").length; }
         const frac = Math.min(1, Math.max(0, y));
-        pushThrottled(work.id, work.pmd5, work.chapters, ch, frac, tot > 0 ? (before + frac * ch.text.length) / tot : 0);
+        const chars = charOffNow() ?? Math.floor(frac * ch.text.length); // il paragrafo in cima, non la proporzione
+        pushThrottled(work.id, work.pmd5, work.chapters, ch, chars, tot > 0 ? (before + Math.min(chars, ch.text.length)) / tot : 0);
       }
     };
     // al cambio capitolo (o al primo avvio) niente salvataggio immediato: la frazione
@@ -354,15 +355,47 @@ export default function Lettore() {
   }
   // frazione di capitolo -> pagina passando dai CARATTERI (il modello vero, non i pixel):
   // così atterrano bene anche i segnalibri creati quando il libro si leggeva a scorrimento
-  function pageOfChar(frac: number): number {
-    const art = articleRef.current, inner = pagedInner(), ch = work?.chapters.find((c) => c.n === n);
-    if (!art || !inner || !ch) return 0;
-    const off = Math.max(0, Math.min(ch.text.length - 1, Math.floor(Math.min(1, Math.max(0, frac)) * ch.text.length)));
+  // Il paragrafo RENDERIZZATO che contiene un carattere del capitolo: l'ancora vera
+  // per gli atterraggi del sync KOReader (e non solo). pageOfChar atterrava già così
+  // in modalità pagine; qui la logica è unica e riusabile.
+  function elOfChar(off: number): Element | null {
+    const art = articleRef.current, ch = work?.chapters.find((c) => c.n === n);
+    if (!art || !ch) return null;
+    const o = Math.max(0, Math.min(ch.text.length - 1, Math.floor(off)));
     const parts = ch.text.split(/\n+/);
     let pos = 0, idx = 0;
-    for (let i = 0; i < parts.length; i++) { const at = ch.text.indexOf(parts[i], pos); if (at <= off) idx = i; pos = at + parts[i].length; if (pos > off) break; }
-    const pe = art.querySelectorAll("p")[idx];
+    for (let i = 0; i < parts.length; i++) { const at = ch.text.indexOf(parts[i], pos); if (at <= o) idx = i; pos = at + parts[i].length; if (pos > o) break; }
+    return art.querySelectorAll("p")[idx] || null;
+  }
+  function pageOfChar(frac: number): number {
+    const ch = work?.chapters.find((c) => c.n === n);
+    const pe = ch ? elOfChar(Math.min(1, Math.max(0, frac)) * ch.text.length) : null;
     return pe ? pageOfEl(pe) : 0;
+  }
+  // Il punto di lettura nel MODELLO A CARATTERI: il paragrafo in cima allo schermo (o
+  // alla pagina corrente). È questo che va mandato al sync KOReader: la frazione
+  // proporzionale sui pixel sfasava di paragrafi interi (titoli, spaziature, paragrafi
+  // di lunghezza diversa), e le posizioni viaggiavano sbagliate in entrambe le direzioni.
+  function charOffNow(): number | null {
+    const art = articleRef.current, ch = work?.chapters.find((c) => c.n === n);
+    if (!art || !ch) return null;
+    const ps = art.querySelectorAll("p");
+    const parts = ch.text.split(/\n+/);
+    if (ps.length === 0 || parts.length === 0) return null;
+    const charOf = (i: number): number => { let pos = 0; for (let k = 0; k <= i && k < parts.length; k++) { const at = ch.text.indexOf(parts[k], pos); if (k === i) return at; pos = at + parts[k].length; } return 0; };
+    if (paged) {
+      // la cima della pagina è la coda del paragrafo prima: si prende quello, mai oltre
+      // il punto che stai leggendo (stessa regola del passaggio pagine→scorrimento)
+      let best = -1, prev = -1;
+      for (let i = 0; i < ps.length; i++) { if (pageOfEl(ps[i]) >= pg) { best = i; break; } prev = i; }
+      if (best >= 0 && pageOfEl(ps[best]) > pg) best = prev >= 0 ? prev : best;
+      if (best < 0) best = prev;
+      return best >= 0 ? charOf(best) : null;
+    }
+    for (let i = 0; i < ps.length && i < parts.length; i++) {
+      if (ps[i].getBoundingClientRect().bottom > 90) return charOf(i); // primo paragrafo visibile
+    }
+    return null; // lo schermo è sotto l'ultimo paragrafo (controlli di fine capitolo)
   }
   // mostra un elemento (risultato di ricerca, evidenziazione): a pagine salta alla sua pagina
   function showEl(el: Element | null) {
@@ -547,8 +580,8 @@ export default function Lettore() {
     const frac = Math.min(1, Math.max(0, y));
     let tot = 0, before = 0;
     for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < n) before += (c.text || "").length; }
-    const chars = Math.floor(frac * chapter.text.length);
-    return { pct: tot > 0 ? (before + frac * chapter.text.length) / tot : 0, frac, chars };
+    const chars = charOffNow() ?? Math.floor(frac * chapter.text.length); // il paragrafo vero, non la proporzione
+    return { pct: tot > 0 ? (before + Math.min(chars, chapter.text.length)) / tot : 0, frac, chars };
   }
   // Atterraggio dal record remoto: capitolo (dal frammento dell'XPointer, o dalla mappa
   // percentuale col bias prudente) e, quando la mappa capitolo↔DOM c'è, il punto ESATTO
@@ -556,7 +589,7 @@ export default function Lettore() {
   // adesso dentro il capitolo myN: NELLO STESSO capitolo si offre il salto solo se il
   // punto remoto è più avanti di almeno 40 caratteri (altrimenti siamo noi più avanti);
   // senza punto esatto si torna al confronto approssimato di una volta.
-  async function ksOffer(bookId: string, chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>, myN: number, myFrac: number, myChars: number): Promise<{ cap: number; frac: number | null } | null> {
+  async function ksOffer(bookId: string, chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>, myN: number, myFrac: number, myChars: number): Promise<{ cap: number; frac: number | null; off: number | null } | null> {
     const land = (await ksLanding(bookId, chapters, rec)) ?? { cap: chapterOfPct(chapters, Math.max(0, rec.percentage - KS_LAND_BIAS)), frac: null as number | null, off: null as number | null };
     if (land.cap < myN) return null;
     if (land.cap === myN) {
@@ -592,7 +625,7 @@ export default function Lettore() {
     if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: land.cap, p: Math.round(rec.percentage * 100) }))) {
       resetThrottle();
       setPanel(null); // il salto si vede sul libro, non dietro il pannello
-      goRef.current(land.cap, land.frac !== null ? { y: land.frac } : undefined, true);
+      goRef.current(land.cap, land.off !== null ? { off: land.off } : land.frac !== null ? { y: land.frac } : undefined, true);
     }
   }
   function saveLook(l: Look) {
@@ -640,6 +673,13 @@ export default function Lettore() {
     const id = requestAnimationFrame(() => {
       const el = articleRef.current;
       if (jump.find) { const m = el?.querySelector("mark"); if (m) { if (paged) setPg(pageOfEl(m)); else m.scrollIntoView({ block: "center" }); return; } }
+      if (jump.off !== undefined && el) {
+        // atterraggio del sync KOReader: al PARAGRAFO che contiene quel carattere,
+        // non alla frazione proporzionale dei pixel (i titoli e le spaziature
+        // spostano il punto anche di uno schermo intero nei capitoli veri)
+        const pe = elOfChar(jump.off);
+        if (pe) { if (paged) setPg(pageOfEl(pe)); else window.scrollTo(0, pe.getBoundingClientRect().top + window.scrollY - 80); return; }
+      }
       if (jump.y !== undefined && el) {
         if (paged) setPg(pageOfChar(jump.y));
         else window.scrollTo(0, el.offsetTop + jump.y * el.offsetHeight - 80);
@@ -697,7 +737,7 @@ export default function Lettore() {
     });
   }, [chapter, hl, anns, n]);
 
-  function go(next: number, to?: { y?: number; find?: boolean; ann?: string }, fromSync?: boolean) {
+  function go(next: number, to?: { y?: number; find?: boolean; ann?: string; off?: number }, fromSync?: boolean) {
     if (!work || next < 1 || next > work.chapters.length) return;
     // fromSync: il salto arriva dal dialog di KOReader Sync, che porta già dentro di sé
     // l'avviso dello Spoiler Shield (chiedere due volte lo stesso permesso confonde)
