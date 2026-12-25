@@ -113,7 +113,7 @@ export default function Lettore() {
   const colWRef = useRef(0); // larghezza REALE (frazionaria) della colonna: clientWidth arrotonda all'intero e lo sfasamento si accumula pagina dopo pagina
   const posNRef = useRef(-1); // capitolo dell'ultimo savePos: cambiando capitolo la frazione del vecchio non deve finire nello Shield del nuovo
   const linkInput = useRef<HTMLInputElement>(null); // file EPUB da collegare a KOReader Sync (libri aggiunti prima del sync)
-  const goRef = useRef<(next: number, to?: { y?: number; find?: boolean; ann?: string }, fromSync?: boolean) => void>(() => {}); // go() fresco d'ogni render: il pull all'apertura parte da una closure dove work è ancora null
+  const goRef = useRef<(next: number, to?: { y?: number; find?: boolean; ann?: string; off?: number }, fromSync?: boolean) => void>(() => {}); // go() fresco d'ogni render: il pull all'apertura parte da una closure dove work è ancora null
   const autoMem = useAutoMemStatus();
   const rateWait = useRateWait();
   // conferma visibile quando l'analisi automatica completa un giro senza errori
