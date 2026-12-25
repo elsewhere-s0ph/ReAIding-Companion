@@ -10,20 +10,21 @@
 //   - gli elementi si numerano 1-based per TAG fra i fratelli dello stesso padre
 //     (div[1], div[2], p[1], p[2]...), qualunque sia il tag dei fratelli;
 //   - text()[N] conta i nodi di testo NON vuoti dell'elemento (i <a id/> nudi creano
-//     nodi vuoti, che crengine salta); commenti, CDATA e PI chiudono il nodo di testo
-//     precedente (nel DOM XML sono già nodi separati: la numerazione combacia);
+//     nodi vuoti, che crengine salta; i nodi di SOLO whitespace invece si contano,
+//     come specifica CrossInk: crengine decide a runtime se renderli); commenti e PI
+//     chiudono il nodo di testo precedente;
 //   - l'offset di text() è in CODEPOINT (non byte, non unità UTF-16);
 //   - il testo visibile esclude head/style/script/title/rp/rt.
 //
 // Per puntare lo stesso carattere che vede l'app, il testo pulito del capitolo viene
 // ricostruito in streaming con la STESSA pipeline di htmlToText + clean (i due moduli
-// di lib/parsers.ts): se il risultato non combacia col testo del capitolo la mappa
-// non si usa e si torna al livello capitolo (safe by construction). Le unità: gli
-// offset NOSTRI (caratteri nel capitolo) sono in unità UTF-16 come ch.text.length,
-// quelli crengine in codepoint: le due mappe convertono.
+// di lib/parsers.ts), sullo STESSO albero (parser text/html): se il risultato non
+// combacia col testo del capitolo la mappa non si usa e si torna al livello capitolo
+// (safe by construction). Le unità: gli offset NOSTRI (caratteri nel capitolo) sono in
+// unità UTF-16 come ch.text.length, quelli crengine in codepoint: le due mappe convertono.
 //
 // L'XHTML di ogni item dello spine si salva in IndexedDB all'import e quando si
-// collega il file EPUB (gzippato se il browser lo sa fare, con un tetto: oltre ~4 MB
+// collega il file EPUB (gzippato se il browser lo sa fare, con un tetto: oltre ~8 MB
 // il libro resta al livello capitolo). MOBI e capitoli divisi da noi non hanno mappa:
 // degradano in silenzio, senza errori.
 
@@ -32,7 +33,7 @@ import { get, set, del } from "idb-keyval";
 // --- XHTML degli item dello spine (grezzo: a sync time si ri-walka il DOM) ---
 export type SpineHtml = { f: number; h: string };
 const key = (id: string) => "xp_" + id;
-const MAX_RAW = 4_000_000;
+const MAX_RAW = 8_000_000;
 
 async function gzip(s: string): Promise<Uint8Array> {
   const buf = await new Response(new Blob([s]).stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
@@ -57,37 +58,6 @@ export async function saveSpine(bookId: string, items: SpineHtml[] | undefined) 
 }
 export async function delSpine(bookId: string) { try { await del(key(bookId)); } catch { /* ignora */ } }
 
-// --- Entità HTML con nome che l'XML stretto non conosce (le cinque predefinite restano) ---
-const ENT: Record<string, number> = {
-  nbsp: 160, iexcl: 161, cent: 162, pound: 163, curren: 164, yen: 165, brvbar: 166, sect: 167,
-  uml: 168, copy: 169, ordf: 170, laquo: 171, not: 172, shy: 173, reg: 174, macr: 175,
-  deg: 176, plusmn: 177, sup2: 178, sup3: 179, acute: 180, micro: 181, para: 182, middot: 183,
-  cedil: 184, sup1: 185, ordm: 186, raquo: 187, frac14: 188, frac12: 189, frac34: 190, iquest: 191,
-  Agrave: 192, Aacute: 193, Acirc: 194, Atilde: 195, Auml: 196, Aring: 197, AElig: 198, Ccedil: 199,
-  Egrave: 200, Eacute: 201, Ecirc: 202, Euml: 203, Igrave: 204, Iacute: 205, Icirc: 206, Iuml: 207,
-  ETH: 208, Ntilde: 209, Ograve: 210, Oacute: 211, Ocirc: 212, Otilde: 213, Ouml: 214, times: 215,
-  Oslash: 216, Ugrave: 217, Uacute: 218, Ucirc: 219, Uuml: 220, Yacute: 221, THORN: 222, szlig: 223,
-  agrave: 224, aacute: 225, acirc: 226, atilde: 227, auml: 228, aring: 229, aelig: 230, ccedil: 231,
-  egrave: 232, eacute: 233, ecirc: 234, euml: 235, igrave: 236, iacute: 237, icirc: 238, iuml: 239,
-  eth: 240, ntilde: 241, ograve: 242, oacute: 243, ocirc: 244, otilde: 245, ouml: 246, divide: 247,
-  oslash: 248, ugrave: 249, uacute: 250, ucirc: 251, uuml: 252, yacute: 253, thorn: 254, yuml: 255,
-  OElig: 338, oelig: 339, Scaron: 352, scaron: 353, fnof: 402, circ: 710, tilde: 732,
-  ensp: 8194, emsp: 8195, thinsp: 8201, ndash: 8211, mdash: 8212, lsquo: 8216, rsquo: 8217,
-  sbquo: 8218, ldquo: 8220, rdquo: 8221, bdquo: 8222, dagger: 8224, Dagger: 8225, bull: 8226,
-  hellip: 8230, permil: 8240, prime: 8242, Prime: 8243, lsaquo: 8249, rsaquo: 8250,
-  oline: 8254, frasl: 8260, euro: 8364, trade: 8482, larr: 8592, uarr: 8593, rarr: 8594,
-  darr: 8595, harr: 8596, minus: 8722, infin: 8734, ne: 8800, le: 8804, ge: 8805,
-};
-
-// Mette l'XHTML in condizione di passare dal parser XML stretto (crengine numera su
-// un DOM reale): entità con nome → numeriche, <br>/<hr> sciolti → autochiusi. Se dopo
-// tutto questo il file resta malformato il parse fallisce e si degrada (safe).
-function xmlReady(html: string): string {
-  const s = html.replace(/&([a-zA-Z][a-zA-Z0-9]*);/g, (m, n) =>
-    n === "amp" || n === "lt" || n === "gt" || n === "quot" || n === "apos" || ENT[n] === undefined ? m : "&#" + ENT[n] + ";");
-  return s.replace(/<(br|hr)\b([^<>]*?)(\/?)>/gi, "<$1$2/>");
-}
-
 // --- Walk del body: elementi numerati come crengine + testo pulito in streaming ---
 type El = { tag: string; idx: number; parent: number }; // parent = indice in els, -1 = figlio del body
 type Nd = { el: number; tn: number; cs: number; cl: number; rl: number; mr: number[] | null };
@@ -100,9 +70,13 @@ const INVISIBLE = new Set(["script", "style", "title", "rp", "rt"]);
 
 function walkXhtml(html: string): Walk | null {
   let doc: Document | null = null;
-  try { doc = new DOMParser().parseFromString(xmlReady(html), "application/xhtml+xml"); } catch { return null; }
-  if (!doc || doc.querySelector("parsererror")) return null; // XHTML malformato: si degrada
-  const body = doc.getElementsByTagName("body")[0];
+  // STESSO parser del testo del capitolo (text/html, come htmlToText di parsers.ts):
+  // così l'albero è identico a quello da cui è nato chapter.text e la verifica di
+  // uguaglianza è davvero significativa (non "fallisce" per libri che l'app importa
+  // benissimo: tag non chiusi, entità HTML5, contenuti fuori dal body... crengine
+  // del resto è un parser leniente pure lui). Il numbering crengine vale uguale.
+  try { doc = new DOMParser().parseFromString(html, "text/html"); } catch { return null; }
+  const body = doc?.body || null;
   if (!body) return null;
 
   const els: El[] = [];
