@@ -1,0 +1,38 @@
+name: probe-build
+# Sonda temporanea di diagnosi: stesso contenuto di koreader-sync, ma il log del
+# build finisce in una issue per poterlo leggere da fuori. Da eliminare con la UI.
+on:
+  push:
+    branches: [probe-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - run: npm install --no-audit --no-fund --ignore-scripts
+      - name: fetch-fonts + next build (log completo)
+        continue-on-error: true
+        run: |
+          set +e
+          { echo "=== fetch-fonts ==="; node scripts/fetch-fonts.mjs; echo "FETCH_FONTS_EXIT=$?"; echo "=== next build ==="; npx next build; echo "NEXT_BUILD_EXIT=$?"; } > build.log 2>&1
+          cat build.log
+      - name: rapporto su issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          {
+            echo "Probe build su commit $(git rev-parse --short HEAD)."; echo
+            if [ -f build.log ]; then tail -n 160 build.log; else echo "(build.log assente)"; fi
+          } > rapporto.md
+          gh issue create --title "probe-build: log del build" --body-file rapporto.md --repo elsewhere-s0ph/ReAIding-Companion || echo "issue non creata"
