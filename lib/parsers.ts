@@ -1,10 +1,10 @@
 import JSZip from "jszip";
 import { initMobiFile, initKf8File } from "@lingo-reader/mobi-parser";
-import { xhtmlText } from "./kox";
+import { xhtmlText, type SpineHtml } from "./kox";
 import type { Chapter } from "./library";
 import { partialMD5 } from "./kosync";
 
-export type Parsed = { title: string; author: string; cover?: string; chapters: Chapter[]; pmd5?: string; spineXhtml?: { f: number; h: string; c?: number }[] };
+export type Parsed = { title: string; author: string; cover?: string; chapters: Chapter[]; pmd5?: string; spineXhtml?: SpineHtml[] };
 // spineXhtml: l'XHTML grezzo degli item dello spine di ogni EPUB. Serve al sync ESATTO
 // con KOReader (lib/kox.ts): ri-costruisce il DOM come lo vede crengine per puntare la
 // posizione al carattere dentro il capitolo, non solo alla sua cima. c = caratteri del
@@ -89,7 +89,7 @@ export async function parseEpub(file: File): Promise<Parsed> {
   Array.from(opf.getElementsByTagName("item")).forEach((it) => { manifest[it.getAttribute("id") || ""] = it.getAttribute("href") || ""; });
 
   const items: { text: string; head?: string; frag?: number }[] = [];
-  const spineXhtml: { f: number; h: string }[] = [];
+  const spineXhtml: SpineHtml[] = [];
   let frag = 0; // 1-based: la posizione nello spine è il numero del DocFragment di crengine, quello che KOReader usa negli XPointer
   for (const ref of Array.from(opf.getElementsByTagName("itemref"))) {
     frag++;
