@@ -1043,3 +1043,222 @@ export default function Lettore() {
   const charsRead = charsBefore + Math.min(1, Math.max(0, chapFrac)) * (chapter ? chapter.text.length : 0);
   const pct = Math.min(100, Math.round((charsRead / Math.max(1, charsTotal)) * 100));
   const rem = bookSecs >= 60 && charsRead > 0 ? Math.round(((charsTotal - charsRead) * bookSecs) / charsRead) : 0;
+  const fmtDur = (s: number) => { const h = Math.floor(s / 3600); const m = Math.round((s % 3600) / 60); return h <= 0 ? m + " min" : m > 0 ? h + " h " + m + " min" : h + " h"; };
+  const prog = pct + "%" + (rem > 0 ? " · " + t("ancora ≈ {dur}", { dur: fmtDur(rem) }) : "");
+  const chapterNote = visibleAnn(anns).find((a) => a.kind === "note" && a.chapter === n);
+  return (
+    <main className={paged ? "" : open ? "pb-[28rem]" : "pb-40"}>
+      {immerse ? (
+        <div className="fixed right-3 top-3 z-50 flex gap-1 rounded-full bg-surface-container/90 px-1 py-1 shadow-md backdrop-blur">
+          <button onClick={() => toggle("aa")} aria-label={t("Aspetto del testo")} className="icon-btn text-base font-semibold">Aa</button>
+          <button onClick={toggleImmerse} aria-label={t("Esci dalla modalità a tutto schermo")} className="icon-btn"><Icon name="close" /></button>
+        </div>
+      ) : (
+      <TopBar title={work.title} sub={t("Capitolo {n} di {total}", { n, total }) + (paged ? " · " + t("p. {x} di {y}", { x: Math.min(pg + 1, tp), y: tp }) : "") + " · " + prog} back="/libreria" backLabel={t("Libreria")}
+        actions={<div className="flex basis-full flex-wrap items-center justify-center gap-1 sm:basis-auto">
+          <button onClick={toggleImmerse} aria-label={t("Modalità a tutto schermo")} aria-pressed={immerse} className="icon-btn"><Icon name="eye" /></button>
+          <button onClick={() => toggle("find")} aria-label={t("Cerca nel libro")} aria-expanded={panel === "find"} className="icon-btn"><Icon name="search" /></button>
+          <button onClick={() => toggle("bm")} aria-label={t("Segnalibri")} aria-expanded={panel === "bm"} className="icon-btn"><Icon name="bookmark" /></button>
+          <button onClick={() => toggle("ann")} aria-label={t("Annotazioni")} aria-expanded={panel === "ann"} className="icon-btn"><Icon name="list" /></button>
+          <button onClick={() => toggle("aa")} aria-label={t("Aspetto del testo")} aria-expanded={panel === "aa"} className="icon-btn text-base font-semibold">Aa</button>
+          <Link href={`/memoria?id=${work.id}`} aria-label={t("Memoria narrativa")} className="icon-btn"><Icon name="bulb" /></Link>
+        </div>} />
+      )}
+      {!immerse && <div className="progress -mx-4 w-[calc(100%+2rem)] rounded-none md:-mx-8 md:w-[calc(100%+4rem)]" role="progressbar" aria-label={t("Avanzamento nel libro")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${(charsRead / Math.max(1, charsTotal)) * 100}%` }} /></div>}
+
+      {sel && !edit && (
+        <div className="fixed z-50 flex items-center gap-1 rounded-full bg-surface-high px-2 py-1.5 shadow-[0_6px_24px_rgb(0_0_0/0.25)]" style={{ left: sel.x, top: sel.y }} role="toolbar" aria-label={t("Annotazioni")}>
+          {HL_COLORS.map((c, i) => (
+            <button key={i} onClick={() => addHl(i)} aria-label={t("Evidenzia") + " " + (i + 1)} className="h-8 w-8 rounded-full transition active:scale-95" style={{ background: c }} />
+          ))}
+          <button onClick={noteFromSel} className="ml-1 rounded-full px-3 py-1 text-sm font-semibold text-on-surface-variant hover:bg-on-surface/10">{t("Nota")}</button>
+        </div>
+      )}
+      {edit && (
+        <div className="fixed z-50 w-[260px] max-w-[92vw] rounded-3xl bg-surface-high p-4 shadow-[0_6px_28px_rgb(0_0_0/0.25)]" style={{ left: editBox?.x ?? 16, top: editBox?.y ?? 16 }} role="dialog" aria-label={t("Annotazioni")}>
+          {edit.kind === "hl" && <p className="text-sm italic text-on-surface-variant">{edit.quote}</p>}
+          <textarea value={draftNote} onChange={(e) => setDraftNote(e.target.value)} placeholder={t("Scrivi una nota...")} rows={edit.kind === "note" ? 5 : 3} aria-label={t("La tua nota")}
+            className="mt-2 w-full rounded-2xl border-2 border-transparent bg-surface-lowest p-3 text-base text-on-surface placeholder:text-on-surface-variant/70 focus:border-primary focus:outline-none" />
+          {edit.kind === "hl" && (
+            <div className="mt-2 flex items-center gap-1.5" aria-label={t("Cambia colore")}>
+              {HL_COLORS.map((c, i) => (
+                <button key={i} onClick={() => setEdit({ ...edit, color: i })} aria-label={t("Cambia colore") + " " + (i + 1)} className={"h-7 w-7 rounded-full border-2 transition active:scale-95 " + (edit.color === i ? "border-on-surface" : "border-transparent")} style={{ background: c }} />
+              ))}
+            </div>
+          )}
+          <div className="mt-2 flex items-center justify-between gap-1">
+            <button onClick={confirmEdit} className="btn btn-filled btn-sm">{t("Salva nota")}</button>
+            <button onClick={() => removeAnn(edit.id)} aria-label={t("Elimina annotazione")} className="icon-btn h-10 w-10 text-error"><Icon name="trash" /></button>
+            <button onClick={() => setEdit(null)} aria-label={t("Chiudi")} className="icon-btn h-10 w-10"><Icon name="close" /></button>
+          </div>
+        </div>
+      )}
+      {panel && (
+        <>
+          <div className="fixed inset-0 z-30 bg-black/30" onClick={() => { if (panel) toggle(panel); }} aria-hidden="true" />
+          <section className="card fixed left-1/2 top-1/2 z-40 max-h-[76vh] w-[min(68ch,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 space-y-3 overflow-y-auto overscroll-contain shadow-[0_12px_48px_rgb(0_0_0/0.35)]" aria-label={panel === "aa" ? t("Aspetto del testo") : panel === "find" ? t("Cerca nel libro") : panel === "bm" ? t("Segnalibri") : t("Annotazioni")}>
+          {panel === "aa" && (<>
+            <label className="flex cursor-pointer items-center justify-between gap-2">
+              <span className="text-sm font-bold">{t("Solo per questo libro")}</span>
+              <input type="checkbox" checked={own} onChange={(e) => toggleOwn(e.target.checked)} className="h-5 w-5 shrink-0 accent-[rgb(var(--c-primary))]" />
+            </label>
+            {own && <p className="text-xs text-on-surface-variant">{t("Questo libro ricorda il suo aspetto; gli altri libri usano quello generale.")}</p>}
+            <label className="flex cursor-pointer items-center justify-between gap-2">
+              <span className="text-sm font-bold">{t("Schermo sempre attivo")}</span>
+              <input type="checkbox" checked={awake} onChange={(e) => { setAwake(e.target.checked); try { localStorage.setItem("rc_awake", e.target.checked ? "1" : "0"); } catch { /* ignora */ } }} className="h-5 w-5 shrink-0 accent-[rgb(var(--c-primary))]" />
+            </label>
+            <div><p className="mb-2 text-sm font-bold">{t("Modalità di lettura")}</p><div className="flex flex-wrap gap-2">
+              {([[false, "Scorri"], [true, "Pagine"]] as const).map(([k, l]) => <button key={String(k)} onClick={() => togglePaged(k)} aria-pressed={paged === k} className={chip(paged === k)}>{t(l)}</button>)}</div>
+              <p className="mt-1 text-xs text-on-surface-variant">{t("Con Pagine giri la pagina con un tap ai bordi o con uno swipe.")}</p></div>
+            <div className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{t("Dimensione")}</span>
+              <span className="flex items-center gap-1"><button onClick={() => resize(-2)} disabled={size <= 14} aria-label={t("Testo più piccolo")} className="icon-btn text-sm font-semibold">A−</button><span className="w-8 text-center text-sm">{size}</span><button onClick={() => resize(2)} disabled={size >= 30} aria-label={t("Testo più grande")} className="icon-btn text-lg font-semibold">A+</button></span></div>
+            <div><p className="mb-2 text-sm font-bold">{t("Tema")}</p><div className="flex flex-wrap gap-2">
+              {([["auto", "Come l'app"], ["light", "Chiaro"], ["sepia", "Seppia"], ["sage", "Salvia"], ["dark", "Scuro"], ["oled", "Nero OLED"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ theme: k })} aria-pressed={look.theme === k} className={chip(look.theme === k)}>{t(l)}</button>)}</div></div>
+            <div><p className="mb-2 text-sm font-bold">{t("Carattere")}</p><div className="flex flex-wrap gap-2">
+              {(["serif", "sans", "literata", "atkinson", "dyslexic"] as const).map((k) => <button key={k} onClick={() => changeLook({ font: k })} aria-pressed={look.font === k} className={chip(look.font === k)}>{t(FONTS[k].label)}</button>)}</div></div>
+            <div><div className="mb-1 flex items-center justify-between"><p className="text-sm font-bold">{t("Interlinea")}</p><span className="text-sm text-on-surface-variant">{look.lh.toFixed(2)}</span></div>
+              <input type="range" min={1.3} max={2.3} step={0.05} value={look.lh} onChange={(e) => setLook((cur) => ({ ...cur, lh: Number(e.target.value) }))} onPointerUp={() => saveLook(look)} onKeyUp={() => saveLook(look)} onBlur={() => saveLook(look)} aria-label={t("Interlinea")} className="w-full accent-[rgb(var(--c-primary))]" /></div>
+            <div><p className="mb-2 text-sm font-bold">{t("Larghezza")}</p><div className="flex flex-wrap gap-2">
+              {([["narrow", "Stretta"], ["normal", "Normale"], ["wide", "Ampia"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ width: k })} aria-pressed={look.width === k} className={chip(look.width === k)}>{t(l)}</button>)}</div></div>
+            <div><p className="mb-2 text-sm font-bold">{t("Allineamento")}</p><div className="flex flex-wrap gap-2">
+              {([[false, "Normale"], [true, "Giustificato"]] as const).map(([k, l]) => <button key={String(k)} onClick={() => changeLook({ justify: k })} aria-pressed={look.justify === k} className={chip(look.justify === k)}>{t(l)}</button>)}</div></div>
+            <div><p className="mb-2 text-sm font-bold">{t("Spaziatura paragrafi")}</p><div className="flex flex-wrap gap-2">
+              {([["compact", "Compatta"], ["normal", "Normale"], ["airy", "Ampia"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ para: k })} aria-pressed={look.para === k} className={chip(look.para === k)}>{t(l)}</button>)}</div></div>
+            <div className="flex justify-end">
+              <button onClick={resetLook} className="btn btn-text btn-sm">{t("Ripristina aspetto predefinito")}</button>
+            </div>
+            {ksyncOn() && (
+              <div className="border-t border-outline-variant pt-3">
+                <p className="text-sm font-bold">{t("KOReader Sync")}</p>
+                {work.pmd5 ? (<>
+                  <p className="mt-1 text-xs text-on-surface-variant">{t("Libro collegato: KOReader lo riconosce come lo stesso file.")}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button onClick={ksPushNow} className="btn btn-tonal btn-sm">{t("Manda posizione")}</button>
+                    <button onClick={ksPullNow} className="btn btn-tonal btn-sm">{t("Prendi posizione")}</button>
+                    <button onClick={() => linkInput.current?.click()} className="btn btn-text btn-sm">{t("Rigenera impronta e mappa")}</button>
+                  </div>
+                </>) : (<>
+                  <p className="mt-1 text-xs text-on-surface-variant">{t("Questo libro è stato aggiunto prima del sync: collega una volta sola il suo file EPUB, così KOReader lo riconosce.")}</p>
+                  <button onClick={() => linkInput.current?.click()} className="btn btn-tonal btn-sm mt-2">{t("Collega il file EPUB")}</button>
+                </>)}
+                {note && <p role="status" className="mt-2 text-sm text-on-surface-variant">{note}</p>}
+                <input ref={linkInput} type="file" accept=".epub,.mobi,.azw3" className="hidden" onChange={(e) => { collegaEpub(e.target.files?.[0]); e.target.value = ""; }} />
+              </div>
+            )}
+          </>)}
+          {panel === "find" && (<>
+            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { pushSearch(query.trim()); setHist(getSearches()); } }} placeholder={t("Cerca nei capitoli letti (fino al {n})", { n: maxRead })} aria-label={t("Cerca nel libro")} className="field" autoFocus />
+            {query.trim().length < 2 && hist.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-2" aria-label={t("Ricerche recenti")}>
+                {hist.map((h) => <button key={h} type="button" onClick={() => setQuery(h)} className="chip">{h}</button>)}
+              </div>
+            )}
+            {query.trim().length >= 2 && results.length === 0 && <p className="text-sm text-on-surface-variant">{t("Nessun risultato nei capitoli letti.")}</p>}
+            {results.length > 0 && <ul className="max-h-64 space-y-1 overflow-auto">
+              {results.map((r) => (
+                <li key={r.n}><button onClick={() => { setHl(query.trim()); go(r.n, { find: true }); setPanel(null); }} className="w-full rounded-2xl p-2 text-left hover:bg-on-surface/5">
+                  <span className="block text-xs font-bold text-primary">{t("Cap. {n}", { n: r.n })} · {r.title.slice(0, 40)}</span>
+                  <span className="block text-sm text-on-surface-variant">{r.snip}</span></button></li>))}
+            </ul>}
+            {hl && <button onClick={() => setHl("")} className="btn btn-text btn-sm">{t("Cancella evidenziazione")}</button>}
+          </>)}
+          {panel === "bm" && (<>
+            <button onClick={addBookmark} className="btn btn-tonal w-full"><Icon name="bookmark" className="h-5 w-5" />{t("Aggiungi segnalibro qui")}</button>
+            {visibleBm(bms).length > 0 && (
+              <button onClick={esportaBm} className="btn btn-outlined btn-sm w-full"><Icon name="download" className="h-4 w-4" />{t("Esporta segnalibri")}</button>
+            )}
+            {note && <p role="status" className="text-sm text-on-surface-variant">{note}</p>}
+            {visibleBm(bms).length === 0 ? <p className="text-sm text-on-surface-variant">{t("Nessun segnalibro. Scorri fino al punto che ti interessa e tocca “Aggiungi segnalibro qui”.")}</p> :
+              <ul className="max-h-64 space-y-1 overflow-auto">
+                {visibleBm(bms).map((b) => (
+                  <li key={b.id} className="flex items-center gap-1">
+                    <button onClick={() => { go(b.chapter, { y: b.y }); setPanel(null); }} className="min-w-0 flex-1 rounded-2xl p-2 text-left hover:bg-on-surface/5">
+                      <span className="block text-xs font-bold text-primary">{t("Cap. {n}", { n: b.chapter })}</span>
+                      <span className="block truncate text-sm text-on-surface-variant">{b.label}</span></button>
+                    <button onClick={() => removeBookmark(b.id)} aria-label={t("Elimina segnalibro")} className="icon-btn shrink-0"><Icon name="trash" /></button>
+                  </li>))}
+              </ul>}
+          </>)}
+          {panel === "ann" && (<>
+            <button onClick={openChapterNote} className="btn btn-tonal w-full"><Icon name="bulb" className="h-5 w-5" />{t("Nota su questo capitolo")}</button>
+            {visibleAnn(anns).length > 0 && (
+              <button onClick={esportaAnn} className="btn btn-outlined btn-sm w-full"><Icon name="download" className="h-4 w-4" />{t("Esporta annotazioni")}</button>
+            )}
+            {note && <p role="status" className="text-sm text-on-surface-variant">{note}</p>}
+            {visibleAnn(anns).length === 0 ? <p className="text-sm text-on-surface-variant">{t("Nessuna annotazione. Seleziona una frase nel testo per evidenziarla o aggiungere una nota.")}</p> :
+              <ul className="max-h-64 space-y-1 overflow-auto">
+                {visibleAnn(anns).map((a) => (
+                  <li key={a.id} className="flex items-center gap-1">
+                    <button onClick={() => goToAnn(a)} className="min-w-0 flex-1 rounded-2xl p-2 text-left hover:bg-on-surface/5">
+                      <span className="block text-xs font-bold text-primary">{t("Cap. {n}", { n: a.chapter })}</span>
+                      <span className="block truncate text-sm text-on-surface-variant">{a.kind === "note" ? t("Nota del capitolo") + " \u00b7 " + a.note : a.quote + (a.note ? " \u00b7 " + a.note : "")}</span></button>
+                    <button onClick={() => removeAnn(a.id)} aria-label={t("Elimina annotazione")} className="icon-btn shrink-0"><Icon name="trash" /></button>
+                  </li>))}
+              </ul>}
+          </>)}
+          </section>
+        </>
+      )}
+
+      {((autoMem.running && autoMem.chapter > 0) || autoMem.error || memDone !== null) && (pillTop !== null || pillBottom !== null) && (
+        <div role="status" onClick={() => { if (autoMem.error) dismissAutoMemError(); }} style={pillTop !== null ? { top: pillTop } : { bottom: pillBottom ?? 86 }} className={`fixed left-1/2 z-40 flex max-w-[min(68ch,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-full bg-surface-container/95 px-3 py-1 text-xs text-on-surface-variant shadow-[0_6px_28px_rgb(0_0_0/0.25)] backdrop-blur${autoMem.error ? " cursor-pointer" : ""}`}>
+          {autoMem.error ? (
+            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{t("Analisi automatica sospesa: {e}", { e: autoMem.error })}</span></>
+          ) : autoMem.running ? (
+            rateWait > 0 ? <span className="min-w-0 truncate">{t("Limite API: riprendo tra {s} s.", { s: rateWait })}</span> : <><Icon name="shield" className="h-4 w-4 shrink-0 animate-pulse" /><span className="min-w-0 truncate">{t("Analisi del capitolo {n} in corso...", { n: autoMem.chapter })}</span></>
+          ) : (
+            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{t("Memoria aggiornata fino al capitolo {n}.", { n: memDone ?? 0 })}</span></>
+          )}
+        </div>
+      )}
+      {n < maxRead && (
+        <div className="banner mx-auto mt-4 flex max-w-[68ch] items-center justify-between gap-3 text-sm">
+          <span className="flex items-center gap-2"><Icon name="shield" className="h-4 w-4 shrink-0" />{t("Stai rileggendo: l'AI conosce il libro fino al capitolo {n}.", { n: maxRead })}</span>
+          <button onClick={() => go(maxRead)} className="btn btn-text btn-sm shrink-0">{t("Vai al {n}", { n: maxRead })}</button>
+        </div>
+      )}
+      <article ref={articleRef} onMouseUp={() => setTimeout(selEnd, 50)} onTouchEnd={() => setTimeout(selEnd, 400)} onPointerDown={pgDown} onPointerUp={pgUp} onPointerCancel={() => { downRef.current = null; }} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""} ${paged ? "overflow-hidden rc-paged-host" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
+        {/* in modalità a pagine questo contenitore scorre in colonne (una per pagina) */}
+        <div className={paged ? "rc-paged" : ""}>
+        <h2 className="text-[1.9rem] font-bold leading-tight" style={{ fontFamily: FONTS[look.font].stack }}>{chapter.title}</h2>
+        {chapterNote && (
+          <blockquote onClick={openChapterNote} className="mt-3 cursor-pointer rounded-2xl bg-primary-container/60 p-3 text-sm italic">
+            <span className="mb-1 flex items-center gap-1.5 text-xs font-bold not-italic"><Icon name="bulb" className="h-4 w-4" />{t("Nota del capitolo")}</span>
+            {chapterNote.note}
+          </blockquote>
+        )}
+        <div className={`mt-5 rc-text rc-para-${look.para} ${look.justify ? "rc-justify" : ""}`} style={{ fontFamily: FONTS[look.font].stack, fontSize: size, lineHeight: look.lh }}>
+          {parags}
+        </div>
+        <div className="mt-10 flex flex-wrap justify-between gap-3 rc-chapnav">
+          <button onClick={() => go(n - 1)} disabled={n <= 1} className="btn btn-outlined"><Icon name="prev" className="h-5 w-5" />{t("Precedente")}</button>
+          <button onClick={() => go(n + 1)} disabled={n >= total} className="btn btn-filled">{t("Capitolo successivo")}<Icon name="next" className="h-5 w-5" /></button>
+        </div>
+        </div>
+      </article>
+
+      {!immerse && <div ref={botRef} className="fixed inset-x-0 bottom-0 z-40">
+        {open && (
+          <section aria-label={t("Chiedi all'AI")} className="mx-3 mb-2 max-w-3xl rounded-[32px] bg-surface-container px-4 pb-3 pt-3 shadow-[0_6px_28px_rgb(0_0_0/0.25)] md:mx-auto md:px-6">
+            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-outline-variant" aria-hidden />
+            <div className="flex items-center justify-between">
+              <h3 className="font-sans text-lg font-bold">{t("Chiedi all'AI")}</h3>
+              <button onClick={() => setOpen(false)} aria-label={t("Chiudi")} className="icon-btn"><Icon name="close" /></button>
+            </div>
+            <Conversazione work={work} current={maxRead} chunks={chunks} maxHeight="34dvh" />
+          </section>
+        )}
+        <div className="px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <div className="float-bar mx-auto flex max-w-3xl items-center gap-1 px-2 py-2">
+            <button onClick={() => go(n - 1)} disabled={n <= 1} aria-label={t("Capitolo precedente")} className="icon-btn"><Icon name="prev" /></button>
+            <select value={n} onChange={(e) => go(Number(e.target.value))} aria-label={t("Vai al capitolo")} className="select min-w-0 flex-1 rounded-full border-transparent bg-surface-lowest/60 text-sm font-medium">
+              {work.chapters.map((c) => <option key={c.n} value={c.n}>{c.n}. {c.title.slice(0, 32)}</option>)}
+            </select>
+            <button onClick={() => go(n + 1)} disabled={n >= total} aria-label={t("Capitolo successivo")} className="icon-btn"><Icon name="next" /></button>
+            <button onClick={() => setOpen(!open)} aria-expanded={open} className="btn btn-filled ml-1 min-h-[52px] px-5"><Icon name="chat" className="h-5 w-5" /><span className="hidden sm:inline">{open ? t("Chiudi") : t("Chiedi all'AI")}</span></button>
+          </div>
+        </div>
+      </div>}
+    </main>
+  );
+}
