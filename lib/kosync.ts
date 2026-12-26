@@ -153,17 +153,19 @@ export async function ksAuth(cfg: KSyncCfg): Promise<{ ok: boolean; status: numb
 }
 
 export type KSyncRec = { percentage: number; progress: string; device: string; device_id?: string; timestamp: number } | null;
-export async function ksPush(cfg: KSyncCfg, doc: string, progress: string, percentage: number): Promise<number> {
-  // timestamp del server (secondi): 0 = non riuscito (silenzioso: il sync non disturba la lettura)
+export type KsPushOut = { ts: number; status: number }; // status 0 = rete assente o timeout
+export async function ksPush(cfg: KSyncCfg, doc: string, progress: string, percentage: number): Promise<KsPushOut> {
+  // timestamp del server (secondi); silenzioso: il sync non disturba la lettura
   try {
     const r = await ksFetch("/syncs/progress", "PUT", { document: doc, progress, percentage, device: cfg.device, device_id: deviceId() }, cfg);
     // [K-FLD-13]: il timestamp è MUST nella risposta del GET, solo SHOULD in quella del
     // PUT. Certi server rispondono {status:"success"} o un timestamp come stringa ISO:
     // il push è riuscito lo stesso. Successo = 200; il timestamp mancante si stima con
     // l'orologio locale (sempre "secondi da epoch", l'unità che confronta KOReader).
-    if (r.status === 200) return typeof r.json?.timestamp === "number" ? r.json.timestamp : Math.floor(Date.now() / 1000);
+    if (r.status === 200) return { ts: typeof r.json?.timestamp === "number" ? r.json.timestamp : Math.floor(Date.now() / 1000), status: 200 };
+    return { ts: 0, status: r.status };
   } catch { /* ignora */ }
-  return 0;
+  return { ts: 0, status: 0 };
 }
 export async function ksPullRaw(cfg: KSyncCfg, doc: string): Promise<{ status: number; rec: KSyncRec }> {
   try {
@@ -197,6 +199,33 @@ export function setLastSync(bookId: string, ts: number, pct: number) {
     const all = JSON.parse(rd(LAST) || "null") || {};
     all[bookId] = { ts, pct };
     localStorage.setItem(LAST, JSON.stringify(all));
+  } catch { /* ignora */ }
+}
+
+// --- Push mai arrivate: si riprova (coda semplificata, come il reference client) ---
+// KOReader mette in coda le push fallite non-401 e ritenta per 4 settimane (kosync
+// conformance §6.4): una posizione letta col server giù non va persa. Qui basta un
+// marcatore per libro: finché c'è, il prossimo salvataggio riprova ANCHE a posizione
+// ferma (la percentuale identica non deve fermare un record che sul server non c'è
+// ancora). Il 401 è permanente (credenziali rifiutate) e non si accoda, come nel
+// reference: ritentarlo per un mese sarebbe solo rumore.
+const PEND = "rc_ks_pending";
+function loadPending(): Record<string, number> {
+  try {
+    const p = JSON.parse(rd(PEND) || "{}");
+    const out: Record<string, number> = {};
+    const cut = Date.now() - 28 * 86400000;
+    for (const k of Object.keys(p || {})) if (typeof p[k] === "number" && p[k] >= cut) out[k] = p[k];
+    return out;
+  } catch { return {}; }
+}
+function markPending(bookId: string) {
+  try { const p = loadPending(); p[bookId] = Date.now(); localStorage.setItem(PEND, JSON.stringify(p)); } catch { /* ignora */ }
+}
+function clearPending(bookId: string) {
+  try {
+    const p = loadPending();
+    if (p[bookId] !== undefined) { delete p[bookId]; localStorage.setItem(PEND, JSON.stringify(p)); }
   } catch { /* ignora */ }
 }
 
@@ -363,8 +392,10 @@ export async function ksPushGuarded(cfg: KSyncCfg, bookId: string, doc: string, 
   const plan = await planKsPush(bookId, cur.rec, chapters, our);
   if (plan !== "push") return { pushed: false, reason: plan, ts: 0 };
   const progress = await ksProgressFor(bookId, ch, our.chars);
-  const ts = await ksPush(cfg, doc, progress, our.pct);
-  return ts > 0 ? { pushed: true, reason: "ok", ts } : { pushed: false, reason: "error", ts: 0 };
+  const pu = await ksPush(cfg, doc, progress, our.pct);
+  if (pu.ts > 0) { clearPending(bookId); return { pushed: true, reason: "ok", ts: pu.ts }; }
+  if (pu.status !== 401) markPending(bookId); // si riprova al prossimo salvataggio
+  return { pushed: false, reason: "error", ts: 0 };
 }
 
 // --- Push mentre si legge: mai più spesso di ogni 30 s (come il debounce di KOReader)
@@ -378,7 +409,10 @@ export async function pushThrottled(bookId: string, doc: string, chapters: { n: 
   const cfg = loadKSync();
   if (!cfg) return;
   const now = Date.now();
-  if (now - lastAt < 30000 || Math.abs(pct * 100 - lastPct) < 0.5) return; // troppo presto o posizione identica
+  // Record in coda (ultima push mai arrivata): si riprova anche a posizione ferma,
+  // resta solo il limite di tempo tra i tentativi
+  const retry = loadPending()[bookId] !== undefined;
+  if (now - lastAt < 30000 || (!retry && Math.abs(pct * 100 - lastPct) < 0.5)) return; // troppo presto o posizione identica
   lastAt = now;
   const r = await ksPushGuarded(cfg, bookId, doc, chapters, ch, { n: ch.n, pct, chars });
   if (r.pushed) { lastPct = pct * 100; setLastSync(bookId, r.ts, pct * 100); }
