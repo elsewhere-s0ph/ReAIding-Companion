@@ -10,3 +10,6 @@ android/release.keystore
 *.keystore
 *.jks
 .DS_Store
+
+# fixture di campo dell'oracolo: contengono testo di libri commerciali, si committa a mano
+scripts/xp-oracle/fixtures-field.jsonl

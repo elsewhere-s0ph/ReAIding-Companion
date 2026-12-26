@@ -1,0 +1,17 @@
+{
+  "name": "reaiding-xp-oracle",
+  "private": true,
+  "type": "module",
+  "description": "Oracolo XPointer crengine di reAIding: run.mjs pinna la semantica del convertitore (lib/kox.ts) con fixture sintetiche + round-trip in CI; diagnosync.mjs risolve al carattere i record kosync veri e cattura fixture di campo. Dipendenze ISOLATE: le pipeline Android non installano nulla di qui. Richiede npm install anche alla RADICE del repo (lib/kox.ts importa idb-keyval).",
+  "scripts": {
+    "test": "tsx run.mjs",
+    "diagnosync": "tsx diagnosync.mjs"
+  },
+  "dependencies": {
+    "jsdom": "^24.1.0",
+    "jszip": "^3.10.1"
+  },
+  "devDependencies": {
+    "tsx": "^4.19.0"
+  }
+}

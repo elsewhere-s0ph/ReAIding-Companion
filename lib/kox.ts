@@ -136,7 +136,10 @@ function parseXhtml(html: string): Document | null {
   return null;
 }
 
-function walkXhtml(html: string): Walk | null {
+// Le tre funzioni pure sotto sono anche ESPORTE: servono agli oracoli
+// (scripts/xp-oracle: fixture in CI, diagnosync di campo) che in Node, senza
+// IndexedDB, walkano l'XHTML direttamente invece di passare dalla cache del libro.
+export function walkXhtml(html: string): Walk | null {
   const doc = parseXhtml(html);
   const body = doc ? (doc.body || doc.getElementsByTagName("body")[0] || null) : null;
   if (!body) return null;
@@ -243,7 +246,7 @@ export function xhtmlText(html: string): { text: string; head?: string } | null 
 }
 
 // offset nel capitolo → XPointer crengine profondo
-function xpFromWalk(w: Walk, frag: number, off: number): string | null {
+export function xpFromWalk(w: Walk, frag: number, off: number): string | null {
   if (w.nds.length === 0) return null;
   let lo = 0, hi = w.nds.length - 1, best = -1;
   while (lo <= hi) { const m = (lo + hi) >> 1; if (w.nds[m].cs <= off) { best = m; lo = m + 1; } else hi = m - 1; }
@@ -257,7 +260,7 @@ function xpFromWalk(w: Walk, frag: number, off: number): string | null {
 }
 
 // XPointer crengine in arrivo → offset nel capitolo (null se non risolvibile qui)
-function offFromXp(w: Walk, xp: string): number | null {
+export function offFromXp(w: Walk, xp: string): number | null {
   const m = /^\/body(?:\[1\])?\/DocFragment\[\d+\](?:\/body(?:\[1\])?)?(.*)$/.exec((xp || "").trim());
   if (!m) return null;
   let rem = m[1] || "";
