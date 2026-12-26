@@ -1,0 +1,9 @@
+name = "reaiding-kosync"
+main = "kosync.js"
+compatibility_date = "2026-12-01"
+
+# Namespace KV dei progressi: crea il tuo (dashboard Cloudflare -> Storage & Databases ->
+# KV -> Create namespace, oppure `wrangler kv namespace create KOSYNC`) e incolla qui l'id.
+[[kv_namespaces]]
+binding = "KOSYNC"
+id = "ca1effdea90a4f2f84827e2d35521f45"

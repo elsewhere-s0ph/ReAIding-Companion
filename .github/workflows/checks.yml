@@ -2,7 +2,7 @@ name: checks
 
 on:
   push:
-    branches: [main]
+    branches: [main, koreader-sync]
   pull_request:
   workflow_dispatch:
 
@@ -27,6 +27,14 @@ jobs:
       - run: npm install --no-audit --no-fund --ignore-scripts
       - run: npm run build
       - run: node scripts/check.mjs
+      # L'oracolo XPointer: le fixture pinnano la semantica crengine verificata sul
+      # campo (70a4a1d/8476ca3) e il round-trip protegge il conteggio; deps isolate
+      # in scripts/xp-oracle (le pipeline Android non installano nulla di questo)
+      - name: Oracolo XPointer
+        run: |
+          cd scripts/xp-oracle
+          npm install --no-audit --no-fund --ignore-scripts
+          npm test
       - name: Individua Chrome
         run: echo "CHROME_PATH=$(command -v google-chrome-stable || command -v google-chrome)" >> "$GITHUB_ENV"
       - run: npx --yes @lhci/cli@0.14.x autorun --config=lighthouserc.json

@@ -11,6 +11,8 @@ import { annAIOn, setAnnAI } from "@/lib/annotations";
 import { posShieldOn, setPosShield } from "@/lib/position";
 import { titleAIOn, setTitleAI } from "@/lib/privacy";
 import { chooseLang, getLang, numLocale, t } from "@/lib/i18n";
+import { clearKSync, ksAuth, ksRegister, KSYNC_SUGGESTED, loadKSync, md5Text, saveKSync, validUser } from "@/lib/kosync";
+import { appEnv } from "@/lib/appenv";
 
 export default function Impostazioni() {
   const [cfg, setCfg] = useState<AiConfig | null>(null);
@@ -28,8 +30,14 @@ export default function Impostazioni() {
   const [posShield, setPosShieldState] = useState(true);
   const [titleAI, setTitleAIState] = useState(false);
   const [gpu, setGpu] = useState<boolean | null>(null); // WebGPU disponibile? (null = controllo in corso)
+  // KOReader Sync: qui si collegano (o si creano) le credenziali del server kosync
+  const [ks, setKs] = useState({ url: "", user: "", pass: "", device: "reAIding" });
+  const [ksOn, setKsOnState] = useState(false);
+  const [ksBusy, setKsBusy] = useState<"" | "reg" | "login">("");
+  const [ksMsg, setKsMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [ksNote, setKsNote] = useState(false); // suggerimento visibile solo su web/PWA, non collegati
 
-  useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setAutoMemState(autoMemOn()); setAnnAIState(annAIOn()); setPosShieldState(posShieldOn()); setTitleAIState(titleAIOn()); }, []);
+  useEffect(() => { const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setAutoMemState(autoMemOn()); setAnnAIState(annAIOn()); setPosShieldState(posShieldOn()); setTitleAIState(titleAIOn()); const k = loadKSync(); if (k) { setKs({ url: k.url, user: k.user, pass: "", device: k.device }); setKsOnState(true); } else if (appEnv() !== "native") { setKs((s) => ({ ...s, url: KSYNC_SUGGESTED })); setKsNote(true); } }, []);
   useEffect(() => { localSupport().then((s) => setGpu(s.webgpu)); }, []);
   if (!cfg || !draft) return <main><TopBar title={t("Impostazioni")} /></main>;
 
@@ -100,6 +108,39 @@ export default function Impostazioni() {
     if (!window.confirm(t("Rimuovere dal dispositivo la chiave e le impostazioni dell'AI?"))) return;
     clearKeys(); const c = loadConfig(); setCfg(c); setDraft(profileOf(c)); setModels([]); setMsg({ ok: true, text: t("Chiave rimossa da questo dispositivo.") });
   }
+
+  // --- KOReader Sync: registrazione e accesso sul server kosync ---
+  // Come KOReader: dalla password si calcola subito il codice MD5, ed è SOLO quello
+  // a partire (memorizzato sul dispositivo come fa KOReader col suo userkey)
+  async function ksRegistrati() {
+    const url = ks.url.trim(), user = ks.user.trim(), device = ks.device.trim() || "reAIding";
+    if (!url || !user || !ks.pass) { setKsMsg({ ok: false, text: t("Compila indirizzo, nome utente e password.") }); return; }
+    if (!validUser(user)) { setKsMsg({ ok: false, text: t("Il nome utente non può contenere «:».") }); return; }
+    const key = md5Text(ks.pass);
+    setKsBusy("reg"); setKsMsg(null);
+    try {
+      const r = await ksRegister(url, user, key, device);
+      if (r.ok) { saveKSync({ url, user, key, device }); setKsOnState(true); setKsMsg({ ok: true, text: t("Registrazione riuscita: ora sei connesso.") }); }
+      else if (r.status === 402) setKsMsg({ ok: false, text: t("Questo nome utente esiste già: prova «Accedi».") });
+      else setKsMsg({ ok: false, text: t("Il server non risponde: controlla l'indirizzo.") });
+    } catch { setKsMsg({ ok: false, text: t("Il server non risponde: controlla l'indirizzo.") }); }
+    setKsBusy("");
+  }
+  async function ksAccedi() {
+    const url = ks.url.trim(), user = ks.user.trim(), device = ks.device.trim() || "reAIding";
+    if (!url || !user || !ks.pass) { setKsMsg({ ok: false, text: t("Compila indirizzo, nome utente e password.") }); return; }
+    if (!validUser(user)) { setKsMsg({ ok: false, text: t("Il nome utente non può contenere «:».") }); return; }
+    const key = md5Text(ks.pass);
+    setKsBusy("login"); setKsMsg(null);
+    try {
+      const r = await ksAuth({ url, user, key, device });
+      if (r.ok) { saveKSync({ url, user, key, device }); setKsOnState(true); setKsMsg({ ok: true, text: t("Accesso riuscito: ora sei connesso.") }); }
+      else if (r.status === 401) setKsMsg({ ok: false, text: t("Nome utente o password non riconosciuti.") });
+      else setKsMsg({ ok: false, text: t("Il server non risponde: controlla l'indirizzo.") });
+    } catch { setKsMsg({ ok: false, text: t("Il server non risponde: controlla l'indirizzo.") }); }
+    setKsBusy("");
+  }
+  function ksDisconnetti() { clearKSync(); setKsOnState(false); setKsMsg(null); }
 
   const ready = provider === "custom" ? !!draft.baseUrl.trim() : !!draft.apiKey.trim();
   return (
@@ -284,6 +325,34 @@ export default function Impostazioni() {
           <span className="text-sm">{t("Comunica all'AI il titolo del libro")}</span>
         </label>
         <p className="mt-2 text-sm text-on-surface-variant">{t("Di default il titolo non viene mai inviato all'AI: chat e memoria funzionano uguale, ma i modelli non possono riconoscere il libro dal titolo e usarne la conoscenza (per esempio gli spoiler). Attivala solo se preferisci condividerlo.")}</p>
+      </section>
+
+      <section className="card mt-4 space-y-3">
+        <h2 className="text-lg font-bold">{t("KOReader Sync")}</h2>
+        <p className="text-sm text-on-surface-variant">{t("Riprendi la lettura dove l'hai lasciata, sia qui sia su KOReader (o un ereader con KOReader). Puoi puntare a qualunque server kosync, anche uno che usi già (stesse credenziali di KOReader): dall'app Android funziona sempre; dal browser il server deve consentire CORS. Se non ne hai uno, nel repository c'è un Worker Cloudflare pronto (worker/README.md).")}</p>
+        {ksOn && <p className="text-sm font-semibold">{t("KOReader Sync attivo su questo dispositivo.")}</p>}
+        <label className="block text-sm"><span className="font-semibold">{t("Indirizzo del server")}</span>
+          <input value={ks.url} onChange={(e) => setKs({ ...ks, url: e.target.value })} placeholder="https://nome-tuo.workers.dev" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field mt-1" />
+        </label>
+        {ksNote && <p className="text-xs text-on-surface-variant">{t("Indirizzo preimpostato sul server consigliato dello studio: memorizza solo l'impronta del libro, la percentuale e il nome del dispositivo (nessun contenuto dei libri). Puoi sostituirlo col tuo server kosync.")}</p>}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-sm"><span className="font-semibold">{t("Nome utente")}</span>
+            <input value={ks.user} onChange={(e) => setKs({ ...ks, user: e.target.value })} autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field mt-1" />
+          </label>
+          <label className="block text-sm"><span className="font-semibold">{t("Password")}</span>
+            <input value={ks.pass} onChange={(e) => setKs({ ...ks, pass: e.target.value })} type="password" autoComplete="new-password" className="field mt-1" />
+          </label>
+        </div>
+        <label className="block text-sm"><span className="font-semibold">{t("Nome di questo dispositivo")}</span>
+          <input value={ks.device} onChange={(e) => setKs({ ...ks, device: e.target.value })} placeholder="reAIding" autoCapitalize="none" autoCorrect="off" spellCheck={false} className="field mt-1" />
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button onClick={ksRegistrati} disabled={ksBusy !== ""} className="btn btn-filled">{ksBusy === "reg" ? t("Sto verificando...") : t("Registrati")}</button>
+          <button onClick={ksAccedi} disabled={ksBusy !== ""} className="btn btn-tonal">{ksBusy === "login" ? t("Sto verificando...") : t("Accedi")}</button>
+          {ksOn && <button onClick={ksDisconnetti} className="btn btn-outlined">{t("Disconnetti")}</button>}
+        </div>
+        {ksMsg && <p role="status" className={ksMsg.ok ? "banner" : "banner-error"}>{ksMsg.text}</p>}
+        <p className="text-xs text-on-surface-variant">{t("La password non parte mai dal dispositivo: viaggia solo il suo codice (MD5), come fa KOReader. I libri aggiunti da ora sono già collegati; per i vecchi c'è «Collega il file EPUB» nel lettore (pannello Aa).")}</p>
       </section>
 
       <button onClick={rimuovi} className="btn btn-danger btn-sm mt-6"><Icon name="trash" className="h-4 w-4" />{t("Rimuovi chiave da questo dispositivo")}</button>

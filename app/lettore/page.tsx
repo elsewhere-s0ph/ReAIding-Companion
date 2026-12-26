@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type PointerEvent as RPointerEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { getWork, setLastOpened, setProgress, type Work } from "@/lib/library";
+import { getWork, setChapters, setLastOpened, setPmd5, setProgress, type Work } from "@/lib/library";
+import { parseEpub } from "@/lib/parsers";
 import { chunkWork } from "@/lib/rag";
 import Conversazione from "../conversazione";
 import { Empty, Icon, TopBar } from "../ui";
@@ -15,6 +16,8 @@ import { getSearches, pushSearch } from "@/lib/searchhist";
 import { annotationsMarkdown, bookmarksMarkdown, fileName } from "@/lib/exportnotes";
 import { saveFile } from "@/lib/savefile";
 import { t } from "@/lib/i18n";
+import { bookCharsOf, chapterOfPct, KS_LAND_BIAS, ksyncOn, ksLanding, ksPull, ksPushGuarded, lastSync, loadKSync, partialMD5, pushThrottled, resetThrottle, setLastSync, type BookChars, type KSyncRec } from "@/lib/kosync";
+import { itemCharsOf, saveSpine } from "@/lib/kox";
 
 // Aspetto del testo. I campi aggiunti nel tempo si fondono con i default:
 // un salvataggio fatto da una versione vecchia resta valido.
@@ -91,7 +94,7 @@ export default function Lettore() {
   const [pg, setPg] = useState(0);           // pagina corrente del capitolo (0-based)
   const [tp, setTp] = useState(1);           // pagine totali del capitolo corrente
   const [chapFrac, setChapFrac] = useState(0); // frazione del capitolo che stai leggendo (0-1): alimenta la percentuale del libro
-  const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean; ann?: string }>({ tick: 0 });
+  const [jump, setJump] = useState<{ tick: number; y?: number; find?: boolean; ann?: string; off?: number }>({ tick: 0 });
   const [anns, setAnns] = useState<Ann[]>([]);
   const [sel, setSel] = useState<{ start: number; end: number; quote: string; x: number; y: number } | null>(null);
   const [edit, setEdit] = useState<Ann | null>(null);
@@ -109,6 +112,9 @@ export default function Lettore() {
   const gapRef = useRef(40); // gap reale tra le colonne: 40 come il column-gap di globals.css, poi riletto dal CSS a ogni misura (rem e px non coincidono sui telefoni col font di sistema scalato)
   const colWRef = useRef(0); // larghezza REALE (frazionaria) della colonna: clientWidth arrotonda all'intero e lo sfasamento si accumula pagina dopo pagina
   const posNRef = useRef(-1); // capitolo dell'ultimo savePos: cambiando capitolo la frazione del vecchio non deve finire nello Shield del nuovo
+  const linkInput = useRef<HTMLInputElement>(null); // file EPUB da collegare a KOReader Sync (libri aggiunti prima del sync)
+  const bookCharsRef = useRef<BookChars | null>(null); // pesi di caratteri di TUTTI gli item dello spine: il modello di percentuale del libro intero (null = libro senza mappa: modello vecchio sui capitoli tenuti)
+  const goRef = useRef<(next: number, to?: { y?: number; find?: boolean; ann?: string; off?: number }, fromSync?: boolean) => void>(() => {}); // go() fresco d'ogni render: il pull all'apertura parte da una closure dove work è ancora null
   const autoMem = useAutoMemStatus();
   const rateWait = useRateWait();
   // conferma visibile quando l'analisi automatica completa un giro senza errori
@@ -165,6 +171,46 @@ export default function Lettore() {
       if (qs && cap >= 1 && cap <= w.chapters.length && cap <= w.maxRead) {
         setHl(qs); setN(cap); setProgress(w.id, cap); setJump({ tick: 1, find: true });
       }
+      // KOReader Sync: all'apertura guarda se lì sei più avanti. Chiede SOLO se il
+      // record remoto è più recente di quelli già visti e avanza di più dell'1,5%
+      // (fisiologico: due app mappano la percentuale in modo leggermente diverso);
+      // il salto atterra nel capitolo mappato sui caratteri, mai oltre il punto letto
+      // (e per i record di un altro reAIding, al punto esatto dentro il capitolo).
+      if (w.pmd5) getBookChars(w.id); // i pesi del libro intero, pronti per il primo push
+      const cfg = loadKSync();
+      if (cfg && w.pmd5) {
+        ksPull(cfg, w.pmd5).then(async (rec) => {
+          if (!rec) return;
+          const last = lastSync(w.id);
+          if (last && rec.timestamp <= last.ts) return;
+          setLastSync(w.id, rec.timestamp, rec.percentage * 100); // visto, qualunque cosa si decida
+          const bc = await getBookChars(w.id); // i pesi del libro intero, se non erano ancora pronti
+          const cur = w.chapters.find((c) => c.n === w.current);
+          const curFrag = cur && typeof cur.frag === "number" ? cur.frag : undefined;
+          let lpct = 0; // alla riapertura sei alla cima del capitolo del segnalibro
+          if (bc && bc.total > 0 && curFrag) lpct = ((bc.before[curFrag] ?? 0) / bc.total) * 100;
+          else {
+            const total = w.chapters.reduce((a, c) => a + (c.text || "").length, 0);
+            let before = 0;
+            for (const c of w.chapters) if (c.n < w.current) before += (c.text || "").length;
+            lpct = total > 0 ? (before / total) * 100 : 0;
+          }
+          const rpct = rec.percentage * 100;
+          // atterraggio: capitolo esatto dal frammento dell'XPointer (o dalla mappa
+          // percentuale col bias); se la posizione si risolve al carattere, anche la
+          // frazione esatta dentro il capitolo (KOReader o altri reAIding con la mappa)
+          const land = await ksOffer(w.id, w.chapters, rec, w.current, 0, 0, bc);
+          if (!land) return;
+          // salto di CAPITOLO: serve il margine fisiologico dell'1,5% (le percentuali
+          // delle due app non sono confrontabili); NELLO STESSO capitolo il confronto
+          // è al carattere: se è più avanti lo è davvero, niente margine necessario
+          if (land.cap > w.current && rpct - lpct <= 1.5) return;
+          if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: land.cap, p: Math.round(rpct) }))) {
+            resetThrottle();
+            goRef.current(land.cap, land.off !== null ? { off: land.off } : land.frac !== null ? { y: land.frac } : undefined, true);
+          }
+        });
+      }
     });
     try { const s = Number(localStorage.getItem("rc_font")); if (s >= 14 && s <= 30) setSize(s); } catch { /* ignora */ }
     try { setAwake(localStorage.getItem("rc_awake") === "1"); } catch { /* ignora */ }
@@ -200,6 +246,17 @@ export default function Lettore() {
       const y = paged ? Math.min(1, (pg + 1) / Math.max(1, tp)) : Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
       savePos(wid, cn, Math.floor(y * ch.text.length));
       setChapFrac(y); // la percentuale del libro segue la stessa frazione dello Shield
+      // KOReader Sync: la posizione viaggia con calma (al massimo ogni 30 s), e solo
+      // per i libri collegati; gli errori restano silenziosi, la lettura non si ferma
+      if (ksyncOn() && work.pmd5) {
+        let tot = 0, before = 0;
+        for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < cn) before += (c.text || "").length; }
+        const frac = Math.min(1, Math.max(0, y));
+        const chars = charOffNow() ?? Math.floor(frac * ch.text.length); // il primo carattere visibile, non la proporzione
+        // prima il modello del libro intero (come contano gli altri client), poi il vecchio
+        const whole = pctOf(bookCharsRef.current, ch.frag, chars, ch.text.length);
+        pushThrottled(work.id, work.pmd5, work.chapters, ch, chars, whole !== null ? whole : tot > 0 ? (before + Math.min(chars, ch.text.length)) / tot : 0);
+      }
     };
     // al cambio capitolo (o al primo avvio) niente salvataggio immediato: la frazione
     // del capitolo appena lasciato finirebbe nello Shield di quello nuovo. Il primo
@@ -216,7 +273,7 @@ export default function Lettore() {
     }
     window.addEventListener("pagehide", save);
     return () => { if (cleanupScroll) cleanupScroll(); window.removeEventListener("pagehide", save); if (timer) clearTimeout(timer); };
-  }, [state, work?.id, n, paged, pg, tp]);
+  }, [state, work, n, paged, pg, tp]); // work intero: dopo «Collega il file EPUB» i capitoli hanno i frammenti e il push diventa XPointer
 
   // Schermo sempre attivo durante la lettura (Wake Lock): si riattiva da solo quando
   // l'app torna in primo piano, e finisce appena esci dal libro
@@ -294,6 +351,16 @@ export default function Lettore() {
     const step = pgStep();
     return Math.max(1, Math.round((inner.scrollWidth + gapRef.current) / step));
   }
+  // come pageOfEl ma dal rettangolo DIPINTO di un carattere: l'atterraggio del sync al
+  // carattere deve scegliere la colonna in cui sta QUEL carattere, non quella del paragrafo
+  function pageOfRect(rc: { left: number }): number {
+    const art = articleRef.current, inner = pagedInner();
+    if (!art || !inner) return 0;
+    const step = pgStep();
+    // floor, non round: un carattere in fondo alla colonna giusta non deve saltare alla successiva
+    const j = Math.floor((rc.left - inner.getBoundingClientRect().left) / step);
+    return Math.max(0, Math.min(pageTotal() - 1, j));
+  }
   function pageOfEl(el: Element): number {
     const art = articleRef.current, inner = pagedInner();
     if (!art || !inner) return 0;
@@ -309,15 +376,130 @@ export default function Lettore() {
   }
   // frazione di capitolo -> pagina passando dai CARATTERI (il modello vero, non i pixel):
   // così atterrano bene anche i segnalibri creati quando il libro si leggeva a scorrimento
-  function pageOfChar(frac: number): number {
-    const art = articleRef.current, inner = pagedInner(), ch = work?.chapters.find((c) => c.n === n);
-    if (!art || !inner || !ch) return 0;
-    const off = Math.max(0, Math.min(ch.text.length - 1, Math.floor(Math.min(1, Math.max(0, frac)) * ch.text.length)));
+  // Il paragrafo RENDERIZZATO che contiene un carattere del capitolo: l'ancora vera
+  // per gli atterraggi del sync KOReader (e non solo). pageOfChar atterrava già così
+  // in modalità pagine; qui la logica è unica e riusabile.
+  // Il paragrafo (indice e inizio nel testo del capitolo) che contiene un carattere
+  function parAt(off: number): { idx: number; at: number } | null {
+    const ch = work?.chapters.find((c) => c.n === n);
+    if (!ch) return null;
     const parts = ch.text.split(/\n+/);
-    let pos = 0, idx = 0;
-    for (let i = 0; i < parts.length; i++) { const at = ch.text.indexOf(parts[i], pos); if (at <= off) idx = i; pos = at + parts[i].length; if (pos > off) break; }
-    const pe = art.querySelectorAll("p")[idx];
+    if (parts.length === 0) return null;
+    const o = Math.max(0, Math.min(ch.text.length - 1, Math.floor(off)));
+    let pos = 0, idx = 0, at = 0;
+    for (let i = 0; i < parts.length; i++) {
+      at = ch.text.indexOf(parts[i], pos);
+      if (at > o) break; // nel separatore prima di questo paragrafo: vale il precedente
+      idx = i;
+      pos = at + parts[i].length;
+      if (pos > o) break; // dentro questo paragrafo
+    }
+    return { idx, at };
+  }
+  function elOfChar(off: number): Element | null {
+    const art = articleRef.current, p = parAt(off);
+    return art && p ? art.querySelectorAll("p")[p.idx] || null : null;
+  }
+  // Il carattere di capitolo off nel DOM renderizzato: il suo paragrafo e l'indice LOCALE
+  // dentro il paragrafo. Serve all'atterraggio del sync al CARATTERE: il paragrafo che lo
+  // contiene può occupare più schermate da solo, e la sua cima sarebbe "una pagina" prima.
+  function charPoint(off: number): { pe: Element; k: number } | null {
+    const art = articleRef.current, p = parAt(off);
+    if (!art || !p) return null;
+    const pe = art.querySelectorAll("p")[p.idx];
+    const ch = work?.chapters.find((c) => c.n === n);
+    const parts = ch ? ch.text.split(/\n+/) : [];
+    if (!pe || !parts[p.idx]) return null;
+    return { pe, k: Math.max(0, Math.min(parts[p.idx].length - 1, Math.max(0, Math.floor(off)) - p.at)) };
+  }
+  // I nodi di testo di un elemento in ordine di lettura: le evidenziazioni spezzano i
+  // nodi, l'indice LOCALE di un carattere si ricostruisce solo percorrendoli tutti
+  function textNodesOf(pe: Element): Text[] {
+    const tns: Text[] = [];
+    (function w(el: Node) {
+      for (let k = 0; k < el.childNodes.length; k++) {
+        const c = el.childNodes[k];
+        if (c.nodeType === 3) { if ((c.textContent || "").length > 0) tns.push(c as Text); }
+        else if (c.nodeType === 1) w(c);
+      }
+    })(pe);
+    return tns;
+  }
+  // Il rettangolo DIPINTO del carattere locale k di un paragrafo: un Range di UN solo
+  // carattere, la verità del layout (come per le colonne: offsetLeft è rotto in
+  // Blink/WebKit, e qui serve il punto esatto DENTRO il paragrafo). Null se non dipinge
+  // un rettangolo proprio (non dovrebbe succedere per un carattere renderizzato).
+  function charRectLocal(pe: Element, k: number, tns?: Text[]): DOMRect | null {
+    const list = tns || textNodesOf(pe);
+    let m = 0;
+    for (const tn of list) {
+      const l = (tn.textContent || "").length;
+      if (k < m + l) {
+        const r = document.createRange();
+        r.setStart(tn, k - m); r.setEnd(tn, k - m + 1);
+        const rc = r.getClientRects();
+        return rc.length ? (rc[0] as DOMRect) : null;
+      }
+      m += l;
+    }
+    return null;
+  }
+  // Il PRIMO CARATTERE VISIBILE di un paragrafo renderizzato, come indice LOCALE (0 = la
+  // cima del paragrafo): la granularità di crengine. KOReader pusha il carattere in cima
+  // alla SUA pagina, non il paragrafo che lo contiene; senza questo il sync era esatto
+  // solo al paragrafo e dentro un paragrafo lungo (più schermate da solo) scivolava
+  // indietro di "una pagina". Si cerca per BISEZIONE sui rettangoli dipinti: lungo
+  // l'ordine di lettura il bordo del rettangolo è non-decrescente (il basso nello
+  // scorrimento, il destro nelle colonne), quindi il primo carattere oltre il taglio si
+  // trova in pochi Range, non uno per carattere. Nello scorrimento il taglio è quello
+  // della barra in alto (90, come per i paragrafi); a pagine il carattere è nella pagina
+  // corrente quando entra nella finestra da destra.
+  function firstVisibleLocal(pe: Element): number {
+    const tns = textNodesOf(pe);
+    let l = 0;
+    for (const tn of tns) l += (tn.textContent || "").length;
+    if (l === 0) return 0;
+    const vis = (k: number): boolean => {
+      const rc = charRectLocal(pe, k, tns);
+      if (!rc) return true; // non misurabile: non si torna indietro per un carattere strano
+      return paged ? rc.right > 0 : rc.bottom > 90;
+    };
+    let lo = 0, hi = l - 1, ans = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (vis(m)) { ans = m; hi = m - 1; } else lo = m + 1; }
+    return ans < 0 ? 0 : ans; // nessun carattere oltre il taglio: la cima del paragrafo
+  }
+  function pageOfChar(frac: number): number {
+    const ch = work?.chapters.find((c) => c.n === n);
+    const pe = ch ? elOfChar(Math.min(1, Math.max(0, frac)) * ch.text.length) : null;
     return pe ? pageOfEl(pe) : 0;
+  }
+  // Il punto di lettura nel MODELLO A CARATTERI: il PRIMO CARATTERE VISIBILE, in cima allo
+  // schermo (o alla pagina corrente), non la cima del paragrafo che lo contiene. È questo
+  // che va mandato al sync KOReader: la frazione proporzionale sui pixel sfasava di
+  // paragrafi interi (titoli, spaziature, paragrafi di lunghezza diversa), e la cima del
+  // paragrafo lasciava il sync indietro di "una pagina" dentro i paragrafi lunghi:
+  // crengine pusha il carattere in cima alla SUA pagina, e questo è il nostro equivalente.
+  function charOffNow(): number | null {
+    const art = articleRef.current, ch = work?.chapters.find((c) => c.n === n);
+    if (!art || !ch) return null;
+    const ps = art.querySelectorAll("p");
+    const parts = ch.text.split(/\n+/);
+    if (ps.length === 0 || parts.length === 0) return null;
+    const charOf = (i: number): number => { let pos = 0; for (let k = 0; k <= i && k < parts.length; k++) { const at = ch.text.indexOf(parts[k], pos); if (k === i) return at; pos = at + parts[k].length; } return 0; };
+    const cap = (i: number, k: number): number => Math.min(ch.text.length - 1, charOf(i) + Math.min(k, Math.max(0, (parts[i] || "").length - 1)));
+    if (paged) {
+      // la cima della pagina è la coda del paragrafo prima: si prende quello, mai oltre
+      // il punto che stai leggendo (stessa regola del passaggio pagine→scorrimento)
+      let best = -1, prev = -1;
+      for (let i = 0; i < ps.length; i++) { if (pageOfEl(ps[i]) >= pg) { best = i; break; } prev = i; }
+      if (best >= 0 && pageOfEl(ps[best]) > pg) best = prev >= 0 ? prev : best;
+      if (best < 0) best = prev;
+      return best >= 0 ? cap(best, firstVisibleLocal(ps[best])) : null; // il primo carattere della COLONNA corrente
+    }
+    for (let i = 0; i < ps.length && i < parts.length; i++) {
+      if (ps[i].getBoundingClientRect().bottom > 90) return cap(i, firstVisibleLocal(ps[i])); // primo carattere visibile
+    }
+    return null; // lo schermo è sotto l'ultimo paragrafo (controlli di fine capitolo)
   }
   // mostra un elemento (risultato di ricerca, evidenziazione): a pagine salta alla sua pagina
   function showEl(el: Element | null) {
@@ -467,6 +649,110 @@ export default function Lettore() {
     }
   }
 
+  // Collega il file EPUB originale di un libro aggiunto prima del sync: ne calcola
+  // l'impronta alla KOReader, così le due app parlano dello stesso libro
+  async function collegaEpub(f: File | undefined) {
+    if (!f || !work) return;
+    try {
+      const d = partialMD5(new Uint8Array(await f.arrayBuffer()));
+      await setPmd5(work.id, d);
+      let next: Work = { ...work, pmd5: d };
+      try {
+        // oltre all'impronta, ricava i frammenti spine dei capitoli: senza quelli il
+        // progress mandato non è un XPointer e KOReader non saprebbe saltarci
+        const parsed = await parseEpub(f);
+        if (parsed.chapters.length === work.chapters.length
+          && parsed.chapters.every((c, k) => c.frag && c.title === work.chapters[k].title)) {
+          const chapters = work.chapters.map((c, k) => ({ ...c, frag: parsed.chapters[k].frag }));
+          await setChapters(work.id, chapters);
+          await saveSpine(work.id, parsed.spineXhtml); // la mappa capitolo↔DOM: il sync esatto al carattere
+          next = { ...next, chapters };
+        }
+      } catch { /* senza frammenti il sync resta solo in percentuale */ }
+      setWork(next);
+      getBookChars(work.id); // i pesi del libro intero, dallo spine appena (ri)salvato
+      setNote(t("Impronta salvata: libro collegato a KOReader."));
+      resetThrottle();
+    } catch { setNote(t("Non riesco a leggere questo file.")); }
+  }
+
+  // --- KOReader Sync a mano (pannello Aa): manda e prendi la posizione quando vuoi ---
+  // I pesi del libro intero (caratteri di TUTTI gli item dello spine, anche gli item
+  // scartati dai capitoli): è il modello con cui gli altri client contano la
+  // percentuale, e il gate di KOReader/CrossInk la confronta. Letti una volta per
+  // sessione (in kox è una cache); null = libro senza mappa: si resta sul modello
+  // vecchio, proporzionale ai soli capitoli tenuti.
+  async function getBookChars(id: string): Promise<BookChars | null> {
+    const ic = await itemCharsOf(id);
+    const bc = ic && ic.length ? bookCharsOf(ic) : null;
+    bookCharsRef.current = bc;
+    return bc;
+  }
+  function pctOf(bc: BookChars | null, frag: number | undefined, chars: number, len: number): number | null {
+    // la frazione REALE del libro: caratteri di tutti gli item prima del mio + quanto
+    // sono entrato nel mio, sui caratteri di tutto lo spine. null = modello vecchio.
+    if (!bc || bc.total <= 0 || !frag) return null;
+    return (Math.min(chars, len) + (bc.before[frag] ?? 0)) / bc.total;
+  }
+  function ksPosNow(): { pct: number; frac: number; chars: number } | null {
+    if (!work || !chapter) return null;
+    const el = articleRef.current;
+    if (!el) return null;
+    const y = paged ? Math.min(1, (pg + 1) / Math.max(1, tp)) : Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
+    const frac = Math.min(1, Math.max(0, y));
+    const chars = charOffNow() ?? Math.floor(frac * chapter.text.length); // il carattere in cima allo schermo, non la proporzione
+    const whole = pctOf(bookCharsRef.current, chapter.frag, chars, chapter.text.length);
+    if (whole !== null) return { pct: whole, frac, chars };
+    let tot = 0, before = 0; // modello vecchio (MOBI, libro senza mappa): i soli capitoli tenuti
+    for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < n) before += (c.text || "").length; }
+    return { pct: tot > 0 ? (before + Math.min(chars, chapter.text.length)) / tot : 0, frac, chars };
+  }
+  // Atterraggio dal record remoto: capitolo (dal frammento dell'XPointer, o dalla mappa
+  // percentuale col bias prudente) e, quando la mappa capitolo↔DOM c'è, il punto ESATTO
+  // dentro il capitolo (off), di KOReader o di un altro reAIding. myChars = dove sei
+  // adesso dentro il capitolo myN: NELLO STESSO capitolo si offre il salto solo se il
+  // punto remoto è più avanti di almeno 40 caratteri (altrimenti siamo noi più avanti);
+  // senza punto esatto si torna al confronto approssimato di una volta.
+  async function ksOffer(bookId: string, chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>, myN: number, myFrac: number, myChars: number, bc: BookChars | null): Promise<{ cap: number; frac: number | null; off: number | null } | null> {
+    const land = (await ksLanding(bookId, chapters, rec, bc)) ?? { cap: chapterOfPct(chapters, Math.max(0, rec.percentage - KS_LAND_BIAS), bc), frac: null as number | null, off: null as number | null };
+    if (land.cap < myN) return null;
+    if (land.cap === myN) {
+      if (land.off !== null) {
+        if (land.off <= myChars + 40) return null; // siamo noi più avanti (o pari): non si torna indietro
+        return land; // punto esatto più avanti: si offre (il confronto è al carattere, niente margine percentuale)
+      }
+      if (land.frac === null || land.frac <= myFrac + 0.02) return null; // punto interno non noto: prudenza
+    }
+    return land;
+  }
+  async function ksPushNow() {
+    if (!work || !work.pmd5) return;
+    const cfg = loadKSync();
+    const pos = ksPosNow();
+    if (!cfg || !pos || !chapter) return;
+    // anche a mano non si sovrascrive una posizione più avanti o più precisa (planKsPush);
+    // il progress lo calcola ksPushGuarded (deep, se la mappa c'è)
+    const r = await ksPushGuarded(cfg, work.id, work.pmd5, work.chapters, chapter, { n, pct: pos.pct, chars: pos.chars });
+    if (r.pushed) { setLastSync(work.id, r.ts, pos.pct * 100); resetThrottle(); setNote(t("Posizione mandata a KOReader Sync.")); return; }
+    setNote(t(r.reason === "error" ? "KOReader Sync: il server non risponde." : "Posizione non sovrascritta: sul server c'è già una posizione più avanti o più precisa."));
+  }
+  async function ksPullNow() {
+    if (!work || !work.pmd5) return;
+    const cfg = loadKSync();
+    if (!cfg) return;
+    const rec = await ksPull(cfg, work.pmd5);
+    if (!rec) { setNote(t("KOReader Sync: il server non risponde.")); return; }
+    setLastSync(work.id, rec.timestamp, rec.percentage * 100); // visto, qualunque cosa si decida (come all'apertura)
+    const pos = ksPosNow();
+    const bc = await getBookChars(work.id); // il modello del libro intero, fresco (collegaEpub può averlo rigenerato)
+    const land = await ksOffer(work.id, work.chapters, rec, n, pos ? pos.frac : 0, pos ? pos.chars : 0, bc);
+    if (!land) { setNote(t("Nessuna posizione più avanti su KOReader.")); return; }
+    if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: land.cap, p: Math.round(rec.percentage * 100) }))) {
+      resetThrottle();
+      setPanel(null); // il salto si vede sul libro, non dietro il pannello
+      goRef.current(land.cap, land.off !== null ? { off: land.off } : land.frac !== null ? { y: land.frac } : undefined, true);
+    }
+  }
   function saveLook(l: Look) {
     // con "solo per questo libro" attivo l'aspetto si salva sul libro, non sul default
     try { localStorage.setItem(own && work ? lookKey(work.id) : "rc_reader", JSON.stringify(l)); } catch { /* ignora */ }
@@ -512,6 +798,19 @@ export default function Lettore() {
     const id = requestAnimationFrame(() => {
       const el = articleRef.current;
       if (jump.find) { const m = el?.querySelector("mark"); if (m) { if (paged) setPg(pageOfEl(m)); else m.scrollIntoView({ block: "center" }); return; } }
+      if (jump.off !== undefined && el) {
+        // atterraggio del sync KOReader: al CARATTERE, la granularità di crengine (quel
+        // carattere finisce in cima allo schermo, come era in cima alla pagina di chi ha
+        // scritto il record), non alla frazione proporzionale dei pixel (i titoli e le
+        // spaziature spostano il punto anche di uno schermo intero nei capitoli veri) e
+        // nemmeno alla cima del PARAGRAFO: dentro un paragrafo lungo (più schermate da
+        // solo) sarebbe indietro di "una pagina"
+        const cp = charPoint(jump.off);
+        const rc = cp ? charRectLocal(cp.pe, cp.k) : null;
+        if (rc) { if (paged) setPg(pageOfRect(rc)); else window.scrollTo(0, rc.top + window.scrollY - 80); return; }
+        const pe = cp ? cp.pe : elOfChar(jump.off); // carattere non misurabile: il paragrafo, come prima
+        if (pe) { if (paged) setPg(pageOfEl(pe)); else window.scrollTo(0, pe.getBoundingClientRect().top + window.scrollY - 80); return; }
+      }
       if (jump.y !== undefined && el) {
         if (paged) setPg(pageOfChar(jump.y));
         else window.scrollTo(0, el.offsetTop + jump.y * el.offsetHeight - 80);
@@ -569,15 +868,18 @@ export default function Lettore() {
     });
   }, [chapter, hl, anns, n]);
 
-  function go(next: number, to?: { y?: number; find?: boolean; ann?: string }) {
+  function go(next: number, to?: { y?: number; find?: boolean; ann?: string; off?: number }, fromSync?: boolean) {
     if (!work || next < 1 || next > work.chapters.length) return;
-    if (next > maxRead + 1 && !window.confirm(t("Stai saltando avanti al capitolo {next}.\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {next}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nVuoi continuare?", { next }))) return;
+    // fromSync: il salto arriva dal dialog di KOReader Sync, che porta già dentro di sé
+    // l'avviso dello Spoiler Shield (chiedere due volte lo stesso permesso confonde)
+    if (!fromSync && next > maxRead + 1 && !window.confirm(t("Stai saltando avanti al capitolo {next}.\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {next}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nVuoi continuare?", { next }))) return;
     const forward = next > n, wid = work.id;
     setN(next); setProgress(wid, next).then(() => { if (forward && autoMemOn()) autoUpdateMemory(wid, next - 1); });
-    setMaxRead(Math.max(maxRead, next));
+    setMaxRead((m) => Math.max(m, next));
     if (!to?.find) setHl("");
     setJump((j) => ({ tick: j.tick + 1, ...to }));
   }
+  goRef.current = go; // ogni render: la versione con lo stato fresco (niente closure stantie per chi chiama da effetti o da async)
   function resize(d: number) {
     const s = Math.min(30, Math.max(14, size + d)); setSize(s);
     try { localStorage.setItem("rc_font", String(s)); } catch { /* ignora */ }
@@ -825,6 +1127,24 @@ export default function Lettore() {
             <div className="flex justify-end">
               <button onClick={resetLook} className="btn btn-text btn-sm">{t("Ripristina aspetto predefinito")}</button>
             </div>
+            {ksyncOn() && (
+              <div className="border-t border-outline-variant pt-3">
+                <p className="text-sm font-bold">{t("KOReader Sync")}</p>
+                {work.pmd5 ? (<>
+                  <p className="mt-1 text-xs text-on-surface-variant">{t("Libro collegato: KOReader lo riconosce come lo stesso file.")}</p>
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    <button onClick={ksPushNow} className="btn btn-tonal btn-sm">{t("Manda posizione")}</button>
+                    <button onClick={ksPullNow} className="btn btn-tonal btn-sm">{t("Prendi posizione")}</button>
+                    <button onClick={() => linkInput.current?.click()} className="btn btn-text btn-sm">{t("Rigenera impronta e mappa")}</button>
+                  </div>
+                </>) : (<>
+                  <p className="mt-1 text-xs text-on-surface-variant">{t("Questo libro è stato aggiunto prima del sync: collega una volta sola il suo file EPUB, così KOReader lo riconosce.")}</p>
+                  <button onClick={() => linkInput.current?.click()} className="btn btn-tonal btn-sm mt-2">{t("Collega il file EPUB")}</button>
+                </>)}
+                {note && <p role="status" className="mt-2 text-sm text-on-surface-variant">{note}</p>}
+                <input ref={linkInput} type="file" accept=".epub,.mobi,.azw3" className="hidden" onChange={(e) => { collegaEpub(e.target.files?.[0]); e.target.value = ""; }} />
+              </div>
+            )}
           </>)}
           {panel === "find" && (<>
             <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { pushSearch(query.trim()); setHist(getSearches()); } }} placeholder={t("Cerca nei capitoli letti (fino al {n})", { n: maxRead })} aria-label={t("Cerca nel libro")} className="field" autoFocus />

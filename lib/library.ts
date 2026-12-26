@@ -1,12 +1,14 @@
 import { get, set, del } from "idb-keyval";
+import { delSpine } from "./kox";
 
-export type Chapter = { n: number; title: string; text: string };
+export type Chapter = { n: number; title: string; text: string; frag?: number }; // frag = posizione del capitolo nello spine EPUB (1-based): serve al sync KOReader per costruire XPointer leggibili da KOReader
 export type Work = {
   id: string; title: string; author: string; kind: string; cover?: string;
   chapters: Chapter[];
   current: number;  // segnalibro: il capitolo che stai aprendo
   maxRead: number;  // il capitolo più avanzato che hai letto: è il limite dello Spoiler Shield
   createdAt: number;
+  pmd5?: string;   // impronta partial MD5 del file originale (KOReader Sync): i libri aggiunti prima del sync non ce l'hanno
 };
 // Scheda leggera di un libro (senza il testo): serve per aprire in fretta home e libreria
 export type BookMeta = Omit<Work, "chapters"> & { chapterCount: number };
@@ -108,5 +110,24 @@ export async function removeWork(id: string, track = true) {
   await del(`mem_${id}`);
   await del(`bm_${id}`);
   await del(`pos_${id}`);
+  await delSpine(id); // la mappa capitolo↔DOM per il sync esatto con KOReader
+}
+// Impronta del file originale (KOReader Sync): si collega a mano per i libri
+// aggiunti prima del sync, che altrimenti KOReader non riconoscerebbe
+export async function setPmd5(id: string, pmd5: string) {
+  await migrate();
+  const all = ((await get(META)) as BookMeta[]) || [];
+  const one = all.find((m) => m.id === id);
+  if (!one) return;
+  one.pmd5 = pmd5;
+  await set(META, all);
+}
+// Aggiorna i capitoli di un libro già importato: «Collega il file EPUB» lo usa per
+// annotare i frammenti (spine) di ogni capitolo sui libri aggiunti prima del sync
+export async function setChapters(id: string, chapters: Chapter[]) {
+  await migrate();
+  const all = ((await get(META)) as BookMeta[]) || [];
+  if (!all.some((m) => m.id === id)) return;
+  await set(book(id), chapters);
 }
 export async function clearAll() { await del(OLD); await del(META); await del(PROG); await del(MAXK); await del(LAST); await del(DEL); }

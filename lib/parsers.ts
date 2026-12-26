@@ -1,15 +1,28 @@
 import JSZip from "jszip";
 import { initMobiFile, initKf8File } from "@lingo-reader/mobi-parser";
+import { xhtmlText, type SpineHtml } from "./kox";
 import type { Chapter } from "./library";
+import { partialMD5 } from "./kosync";
 
-export type Parsed = { title: string; author: string; cover?: string; chapters: Chapter[] };
+export type Parsed = { title: string; author: string; cover?: string; chapters: Chapter[]; pmd5?: string; spineXhtml?: SpineHtml[] };
+// spineXhtml: l'XHTML grezzo degli item dello spine di ogni EPUB. Serve al sync ESATTO
+// con KOReader (lib/kox.ts): ri-costruisce il DOM come lo vede crengine per puntare la
+// posizione al carattere dentro il capitolo, non solo alla sua cima. c = caratteri del
+// testo pulito dell'item: il peso di OGNI item nella percentuale del libro intero
+// (lib/kox.ts itemCharsOf), anche quelli scartati dai capitoli perché troppo corti.
 
 const clean = (s: string) => s.replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
+// Il testo del capitolo nasce dallo STESSO walk del sync (lib/kox.ts): un solo modo di
+// estrarre testo da un XHTML, così il testo salvato all'import e la mappa capitolo↔DOM
+// combaciano per costruzione. Fino a qui c'era una pre-elaborazione testuale prima del
+// parse (due replace: <br> → \n, \n dopo i tag di blocco chiusi): sui libri veri perdeva
+// gli a capi dei <br> con attributi e dei tag di blocco mai chiusi (p e li senza
+// chiusura, <p/>), il testo non combaciava più col walk e la mappa del sync si spegneva
+// in silenzio: il record mandato tornava alla sola cima del capitolo. Bonus: gli a capi
+// persi ora riappaiono anche nel testo letto in app.
 function htmlToText(html: string): { text: string; head?: string } {
-  const doc = new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|h[1-6]|li|tr)>/gi, "$&\n"), "text/html");
-  const head = doc.querySelector("h1, h2, h3")?.textContent?.trim();
-  return { text: clean(doc.body?.textContent || ""), head };
+  return xhtmlText(html) ?? { text: "" };
 }
 
 // Se il libro arriva in un unico blocco, lo divide cercando "Capitolo N"; altrimenti per lunghezza
@@ -26,10 +39,10 @@ function splitText(raw: string): Chapter[] {
   return out;
 }
 
-function finalize(items: { text: string; head?: string }[]): Chapter[] {
+function finalize(items: { text: string; head?: string; frag?: number }[]): Chapter[] {
   const kept = items.filter((x) => x.text.length >= 300);
-  if (kept.length >= 2) return kept.map((x, k) => ({ n: k + 1, title: x.head || "Capitolo " + (k + 1), text: x.text }));
-  return splitText(kept.map((x) => x.text).join("\n\n"));
+  if (kept.length >= 2) return kept.map((x, k) => ({ n: k + 1, title: x.head || "Capitolo " + (k + 1), text: x.text, frag: x.frag }));
+  return splitText(kept.map((x) => x.text).join("\n\n")); // senza frammenti (libro in un file solo o diviso da noi): il sync KOReader resta solo in percentuale
 }
 
 // Riduce la copertina (circa 240 px di larghezza) per occupare poco spazio
@@ -60,7 +73,9 @@ async function epubCover(zip: JSZip, opf: Document, base: string): Promise<strin
 }
 
 export async function parseEpub(file: File): Promise<Parsed> {
-  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const buf = await file.arrayBuffer();
+  const pmd5 = partialMD5(new Uint8Array(buf)); // impronta alla KOReader: stesso file = stesso libro nel sync
+  const zip = await JSZip.loadAsync(buf);
   const read = async (p: string) => (await zip.file(p)?.async("string")) || "";
   const xml = (s: string) => new DOMParser().parseFromString(s, "application/xml");
 
@@ -73,12 +88,20 @@ export async function parseEpub(file: File): Promise<Parsed> {
   const manifest: Record<string, string> = {};
   Array.from(opf.getElementsByTagName("item")).forEach((it) => { manifest[it.getAttribute("id") || ""] = it.getAttribute("href") || ""; });
 
-  const items: { text: string; head?: string }[] = [];
+  const items: { text: string; head?: string; frag?: number }[] = [];
+  const spineXhtml: SpineHtml[] = [];
+  let frag = 0; // 1-based: la posizione nello spine è il numero del DocFragment di crengine, quello che KOReader usa negli XPointer
   for (const ref of Array.from(opf.getElementsByTagName("itemref"))) {
+    frag++;
     const href = manifest[ref.getAttribute("idref") || ""];
-    if (href) items.push(htmlToText(await read(base + decodeURIComponent(href))));
+    if (href) {
+      const h = await read(base + decodeURIComponent(href)); // letto una volta sola: testo, mappa e caratteri dallo stesso sorgente
+      const t = htmlToText(h);
+      spineXhtml.push({ f: frag, h, c: t.text.length });
+      items.push({ ...t, frag });
+    }
   }
-  return { title, author, cover: await epubCover(zip, opf, base), chapters: finalize(items) };
+  return { title, author, cover: await epubCover(zip, opf, base), chapters: finalize(items), pmd5, spineXhtml };
 }
 
 // MOBI / AZW3 (senza DRM). I file protetti da DRM non vengono letti: non aggiro le protezioni.
@@ -97,6 +120,7 @@ async function mobiCover(book: any): Promise<string | undefined> {
 
 export async function parseMobi(file: File): Promise<Parsed> {
   const bytes = new Uint8Array(await file.arrayBuffer());
+  const pmd5 = partialMD5(bytes); // impronta alla KOReader (vale anche per MOBI/AZW3)
   let book: any;
   try { book = await initMobiFile(bytes); } catch { book = await initKf8File(bytes); }
   const meta = book.getMetadata();
@@ -108,5 +132,5 @@ export async function parseMobi(file: File): Promise<Parsed> {
   const author = Array.isArray(meta.author) ? meta.author.join(", ") : meta.author || "";
   const cover = await mobiCover(book);
   book.destroy?.();
-  return { title: meta.title || file.name.replace(/\.[^.]+$/, ""), author, cover, chapters: finalize(items) };
+  return { title: meta.title || file.name.replace(/\.[^.]+$/, ""), author, cover, chapters: finalize(items), pmd5 };
 }
