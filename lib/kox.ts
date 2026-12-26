@@ -16,12 +16,18 @@
 //   - l'offset di text() è in CODEPOINT (non byte, non unità UTF-16);
 //   - il testo visibile esclude head/style/script/title/rp/rt.
 //
-// Per puntare lo stesso carattere che vede l'app, il testo pulito del capitolo viene
-// ricostruito in streaming con la STESSA pipeline di htmlToText + clean (i due moduli
-// di lib/parsers.ts), sullo STESSO albero (parser text/html): se il risultato non
-// combacia col testo del capitolo la mappa non si usa e si torna al livello capitolo
-// (safe by construction). Le unità: gli offset NOSTRI (caratteri nel capitolo) sono in
-// unità UTF-16 come ch.text.length, quelli crengine in codepoint: le due mappe convertono.
+// Per puntare lo stesso carattere che vede l'app, il testo del capitolo È il clean del
+// walk: htmlToText (lib/parsers.ts) chiama xhtmlText qui sotto, così il testo salvato
+// all'import e il walk rifatto a sync nascono dallo STESSO albero (parser text/html),
+// per costruzione. Fino a qui htmlToText pre-elaborava la stringa con due replace
+// (<br> → \n, \n dopo i tag di blocco chiusi) prima del parse, e il walk non poteva
+// riprodurli sui libri veri: i <br> con attributi e i p/li mai chiusi perdevano l'a
+// capo nell'app ma non nel walk, il testo non combaciava e la mappa si spegneva in
+// silenzio (sync al livello capitolo). La verifica w.clean !== text resta come rete di
+// sicurezza: i libri importati prima di questa versione hanno il testo vecchio e la
+// mappa resta spenta finché non si reimportano. Le unità: gli offset NOSTRI (caratteri
+// nel capitolo) sono in unità UTF-16 come ch.text.length, quelli crengine in codepoint:
+// le due mappe convertono.
 //
 // L'XHTML di ogni item dello spine si salva in IndexedDB all'import e quando si
 // collega il file EPUB (gzippato se il browser lo sa fare, con un tetto: oltre ~8 MB
@@ -64,7 +70,7 @@ type Nd = { el: number; tn: number; cs: number; cl: number; rl: number; mr: numb
 // cs/cl: offset e lunghezza nel testo PULITO del capitolo (unità UTF-16, modello dell'app).
 // rl: codepoint raw del nodo (unità di crengine). mr: posizione pulita → codepoint raw
 // del nodo (null quando i due indici combaciano, il caso normale senza whitespace strano).
-export type Walk = { clean: string; els: El[]; nds: Nd[] };
+export type Walk = { clean: string; els: El[]; nds: Nd[]; head?: string };
 
 const INVISIBLE = new Set(["script", "style", "title", "rp", "rt"]);
 
@@ -166,7 +172,18 @@ function walkXhtml(html: string): Walk | null {
       visitText(ch, -1, tn, false); // testo nudo nel body: XPointer senza elementi (lo gestisce crengine)
     }
   }
-  return { clean: parts.join(""), els, nds };
+  let head: string | undefined;
+  try { head = doc?.querySelector("h1, h2, h3")?.textContent?.trim() || undefined; } catch { head = undefined; }
+  return { clean: parts.join(""), els, nds, head };
+}
+
+// Il testo del capitolo come lo estrae l'app: è QUESTA funzione che htmlToText
+// (lib/parsers.ts) chiama. Un solo modo di ricavare testo da un XHTML, per l'import
+// (testo salvato) e per il sync (walk per la mappa): stesso albero, stesso risultato
+// per costruzione.
+export function xhtmlText(html: string): { text: string; head?: string } | null {
+  const w = walkXhtml(html);
+  return w ? { text: w.clean, head: w.head } : null;
 }
 
 // offset nel capitolo → XPointer crengine profondo
@@ -258,7 +275,7 @@ async function walkOf(bookId: string, frag: number): Promise<Walk | null> {
 export async function xpFor(bookId: string, frag: number, text: string, off: number): Promise<string | null> {
   try {
     const w = await walkOf(bookId, frag);
-    if (!w || w.clean !== text) return null; // verifica: si mappa solo ciò che è davvero il capitolo letto
+    if (!w || w.clean !== text) return null; // rete di sicurezza: testo che non è il capitolo letto (libri importati col testo vecchio) = livello capitolo
     return xpFromWalk(w, frag, Math.max(0, Math.min(text.length - 1, Math.floor(off))));
   } catch { return null; }
 }

@@ -1,5 +1,6 @@
 import JSZip from "jszip";
 import { initMobiFile, initKf8File } from "@lingo-reader/mobi-parser";
+import { xhtmlText } from "./kox";
 import type { Chapter } from "./library";
 import { partialMD5 } from "./kosync";
 
@@ -10,10 +11,16 @@ export type Parsed = { title: string; author: string; cover?: string; chapters: 
 
 const clean = (s: string) => s.replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
+// Il testo del capitolo nasce dallo STESSO walk del sync (lib/kox.ts): un solo modo di
+// estrarre testo da un XHTML, così il testo salvato all'import e la mappa capitolo↔DOM
+// combaciano per costruzione. Fino a qui c'era una pre-elaborazione testuale prima del
+// parse (due replace: <br> → \n, \n dopo i tag di blocco chiusi): sui libri veri perdeva
+// gli a capi dei <br> con attributi e dei tag di blocco mai chiusi (p e li senza
+// chiusura, <p/>), il testo non combaciava più col walk e la mappa del sync si spegneva
+// in silenzio: il record mandato tornava alla sola cima del capitolo. Bonus: gli a capi
+// persi ora riappaiono anche nel testo letto in app.
 function htmlToText(html: string): { text: string; head?: string } {
-  const doc = new DOMParser().parseFromString(html.replace(/<br\s*\/?>/gi, "\n").replace(/<\/(p|div|h[1-6]|li|tr)>/gi, "$&\n"), "text/html");
-  const head = doc.querySelector("h1, h2, h3")?.textContent?.trim();
-  return { text: clean(doc.body?.textContent || ""), head };
+  return xhtmlText(html) ?? { text: "" };
 }
 
 // Se il libro arriva in un unico blocco, lo divide cercando "Capitolo N"; altrimenti per lunghezza
