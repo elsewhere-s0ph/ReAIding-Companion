@@ -77,7 +77,7 @@ console.log("dom      " + xmlMimeUsed + "   (via XML del convertitore)");
 const spine = await epubSpine(await JSZip.loadAsync(bytes));
 console.log("spine    " + spine.length + " item   (f = 1-based: il DocFragment di crengine)");
 
-let server = "", user = "", xp = null;
+let server = "", user = "", xp = null, recPct = null;
 const ri = flags.indexOf("--resolve");
 if (ri >= 0) {
   xp = pos[1];
@@ -98,6 +98,7 @@ if (ri >= 0) {
       console.log("pct      " + ((Number(rec.percentage) || 0) * 100).toFixed(2) + "%   device: " + rec.device + (rec.device_id ? "   id: " + rec.device_id : ""));
       console.log("ts       " + (rec.timestamp ? new Date(rec.timestamp * 1000).toISOString() : "?"));
       xp = rec.progress && /^\/body/.test(rec.progress) ? rec.progress : null;
+      recPct = typeof rec.percentage === "number" ? rec.percentage : null;
     } else {
       console.log("record   nessuno (200 con corpo vuoto: mai sincronizzato)");
     }
@@ -124,10 +125,25 @@ for (const p of w.clean.split(/\n+/)) {
 console.log("offset   " + off + " / " + w.clean.length + "   (" + ((off / Math.max(1, w.clean.length)) * 100).toFixed(1) + "% del capitolo)");
 console.log("para     «" + par.slice(0, 120) + (par.length > 120 ? "…" : "") + "»");
 console.log("contesto «…" + w.clean.slice(Math.max(0, off - 45), Math.min(w.clean.length, off + 45)).replace(/\n/g, "⏎") + "…»");
+// Audit della percentuale: il gate di alcuni client (lo smart sync di CrossInk) confronta
+// SOLO questo numero, ma ogni client lo calcola col suo modello (noi: caratteri dei
+// capitoli; CrossInk: locations o byte dei file; KOReader: pagine). Qui la frazione VERA
+// a caratteri su TUTTI gli item dello spine: se il record dice altro, il modello di
+// chi ha spinto è lo squilibrio.
+let trueFrac = null;
+{
+  const lens = spine.map((s) => (s.xhtml ? kox.walkXhtml(s.xhtml)?.clean.length ?? 0 : 0));
+  const tot = lens.reduce((a, b) => a + b, 0);
+  const before = lens.slice(0, frag - 1).reduce((a, b) => a + b, 0);
+  trueFrac = tot > 0 ? (before + off) / tot : 0;
+  console.log("libro    " + spine.length + " item, " + tot + " caratteri di testo (TUTTI gli item)");
+  console.log("frazione  " + (trueFrac * 100).toFixed(2) + "% di questa posizione sui caratteri del libro" +
+    (recPct !== null ? "   (il record dice " + (recPct * 100).toFixed(2) + "%: delta " + ((recPct - trueFrac) * 100).toFixed(2) + " pp)" : "   (record senza percentuale)"));
+}
 console.log("\nL'ORACOLO: questo è dove l'app atterra. Confrontalo con lo schermo del dispositivo.");
 if (flags.includes("--capture")) {
   const line = JSON.stringify({
-    when: new Date().toISOString(), server, user, pmd5: doc, frag, xp,
+    when: new Date().toISOString(), server, user, pmd5: doc, frag, xp, frac: trueFrac,
     around: w.clean.slice(Math.max(0, off - 40), off + 40), verdict: "resolved",
   }) + "\n";
   appendFileSync(new URL("./fixtures-field.jsonl", import.meta.url), line);
