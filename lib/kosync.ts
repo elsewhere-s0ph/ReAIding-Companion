@@ -241,8 +241,15 @@ export function ksXpFrag(progress: string): number | null {
   return m ? Number(m[1]) : null;
 }
 // Un XPointer nella forma ESATTA che manda questa app (cima del frammento, niente di più
-// profondo) è un record NOSTRO: KOReader punta sempre dentro un nodo di testo, più a fondo.
-const KS_OWN_XP = /^\/body(?:\[1\])?\/DocFragment\[\d+\]\/body\[1\]$/;
+// profondo) era un record NOSTRO pre-mappa. MA non è più solo nostro: anche altri client
+// scrivono la cima del frammento (KOReader nightlies con [1] espliciti, Readest quando la
+// sua posizione È la cima dell'item, o quando ri-pusca la posizione appena tirata dal pull).
+// La percentuale di un record nostro è nel NOSTRO modello (caratteri), quella di uno
+// straniero nel suo (Readest: pagine!) e mescolarle può atterrare avanti al punto letto.
+// Il campo device distingue: record nostro → stima come sempre (modello combaciante);
+// straniero → solo il capitolo è certo, si atterra alla CIMA del capitolo, MAI stime.
+const KS_OWN_XP = /^\/body(?:\[1\])?\/DocFragment\[\d+\]\/body(?:\[1\])?$/;
+const ownDevice = (): string => { try { return loadKSync()?.device || ""; } catch { return ""; } };
 
 // Atterraggio del pull: dal record remoto ricava il capitolo e, quando può, anche il
 // punto ESATTO dentro il capitolo (off = caratteri dal suo inizio; frac = la sua
@@ -250,9 +257,11 @@ const KS_OWN_XP = /^\/body(?:\[1\])?\/DocFragment\[\d+\]\/body\[1\]$/;
 // - XPointer PROFONDO (KOReader, o un reAIding con la mappa) → capitolo dal frammento,
 //   ESATTO zero sfasamento. Con la mappa del libro l'XPointer si risolve al carattere:
 //   frac e off precisi. Senza mappa: solo il capitolo (si atterra alla cima, prudente).
-// - XPointer con la forma di ksProgress (cima del frammento, niente di più profondo) è
-//   un record NOSTRO pre-mappa: la percentuale viaggia nel nostro modello, la frazione
-//   si stima dai caratteri pesati (come prima, atterraggio approssimato).
+// - XPointer con la forma di ksProgress (cima del frammento, niente di più profondo):
+//   se il device è il NOSTRO è un record pre-mappa e la percentuale viaggia nel nostro
+//   modello (frazione stimata dai caratteri pesati, come prima). Se è di un ALTRO client
+//   (Readest, KOReader nightlies) la sua percentuale vive in un ALTRO modello (pagine,
+//   byte...): si atterra alla CIMA del capitolo, mai stime dentro il capitolo.
 // - JSON {ch, chars} → formato interno (libri senza frammenti): capitolo e caratteri precisi.
 // - Frammento non riconosciuto o formato sconosciuto → null: il chiamante cade sulla mappa
 //   percentuale (col suo bias prudente).
@@ -269,6 +278,8 @@ export async function ksLanding(bookId: string, chapters: { n: number; text: str
       return { cap: c.n, frac: null, off: null }; // capitolo esatto, punto interno non mappabile
     }
     let tot = 0, before = 0;
+    const own = ownDevice();
+    if (!own || rec.device !== own) return { cap: c.n, frac: 0, off: null }; // ridotto di un ALTRO client: dice solo "questo capitolo", la sua percentuale vive in un altro modello (Readest: pagine): si atterra alla cima, MAI stime dentro il capitolo
     for (const x of chapters) { tot += (x.text || "").length; if (x.n < c.n) before += (x.text || "").length; }
     const frac = tot > 0 ? (rec.percentage * tot - before) / len : 0;
     return { cap: c.n, frac: Math.min(1, Math.max(0, frac)), off: null };
@@ -291,6 +302,8 @@ export async function ksLanding(bookId: string, chapters: { n: number; text: str
 //   XPointer → capitolo per frammento: più avanti del nostro = non si tocca; più indietro
 //              = si manda; STESSO capitolo = confronto al CARATTERE via mappa (senza mappa
 //              non si tocca: la nostra posizione meno precisa non lo può sostituire).
+//              Forma RIDOTTA di un altro client nello stesso capitolo = si manda: dice
+//              solo "questo capitolo" e il nostro XPointer profondo è più preciso.
 //   JSON      → formato interno: confronto esatto su capitolo e caratteri.
 //   Altro     → non si tocca (meglio perdere un sync che mandare qualcuno indietro).
 export type KsPlan = "push" | "ahead" | "same" | "unknown";
@@ -302,7 +315,11 @@ export async function planKsPush(bookId: string, rec: KSyncRec | null, chapters:
     if (!remote) return "unknown"; // capitoli senza frammenti (o rimappati): la posizione di KOReader non si tocca
     if (remote.n > our.n) return "ahead";
     if (remote.n < our.n) return "push";
-    if (KS_OWN_XP.test((rec.progress || "").trim())) return our.pct > rec.percentage ? "push" : "same"; // record nostro pre-mappa: percentuale confrontabile
+    if (KS_OWN_XP.test((rec.progress || "").trim())) {
+      const own = ownDevice();
+      if (!own || rec.device !== own) return "push"; // ridotto di un ALTRO client nello stesso capitolo: dice solo "questo capitolo", il nostro XPointer è al carattere: più preciso, si sovrascrive (l'altro dispositivo resta nel capitolo, mai un capitolo indietro)
+      return our.pct > rec.percentage ? "push" : "same"; // record nostro pre-mappa: percentuale confrontabile
+    }
     const off = await koxOff(bookId, frag, remote.text || "", rec.progress || ""); // posizione profonda: esatta
     if (off === null) return "same"; // non mappabile: meglio non toccare
     return off < our.chars ? "push" : "same";
