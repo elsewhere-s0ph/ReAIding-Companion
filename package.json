@@ -1,6 +1,6 @@
 {
   "name": "ai-reading-companion",
-  "version": "1.8.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "description": "reAIding companion: compagno di lettura AI che non fa spoiler (PWA + app Android via Capacitor)",
