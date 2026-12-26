@@ -243,7 +243,7 @@ export default function Lettore() {
         let tot = 0, before = 0;
         for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < cn) before += (c.text || "").length; }
         const frac = Math.min(1, Math.max(0, y));
-        const chars = charOffNow() ?? Math.floor(frac * ch.text.length); // il paragrafo in cima, non la proporzione
+        const chars = charOffNow() ?? Math.floor(frac * ch.text.length); // il primo carattere visibile, non la proporzione
         pushThrottled(work.id, work.pmd5, work.chapters, ch, chars, tot > 0 ? (before + Math.min(chars, ch.text.length)) / tot : 0);
       }
     };
@@ -340,6 +340,16 @@ export default function Lettore() {
     const step = pgStep();
     return Math.max(1, Math.round((inner.scrollWidth + gapRef.current) / step));
   }
+  // come pageOfEl ma dal rettangolo DIPINTO di un carattere: l'atterraggio del sync al
+  // carattere deve scegliere la colonna in cui sta QUEL carattere, non quella del paragrafo
+  function pageOfRect(rc: { left: number }): number {
+    const art = articleRef.current, inner = pagedInner();
+    if (!art || !inner) return 0;
+    const step = pgStep();
+    // floor, non round: un carattere in fondo alla colonna giusta non deve saltare alla successiva
+    const j = Math.floor((rc.left - inner.getBoundingClientRect().left) / step);
+    return Math.max(0, Math.min(pageTotal() - 1, j));
+  }
   function pageOfEl(el: Element): number {
     const art = articleRef.current, inner = pagedInner();
     if (!art || !inner) return 0;
@@ -358,24 +368,106 @@ export default function Lettore() {
   // Il paragrafo RENDERIZZATO che contiene un carattere del capitolo: l'ancora vera
   // per gli atterraggi del sync KOReader (e non solo). pageOfChar atterrava già così
   // in modalità pagine; qui la logica è unica e riusabile.
-  function elOfChar(off: number): Element | null {
-    const art = articleRef.current, ch = work?.chapters.find((c) => c.n === n);
-    if (!art || !ch) return null;
-    const o = Math.max(0, Math.min(ch.text.length - 1, Math.floor(off)));
+  // Il paragrafo (indice e inizio nel testo del capitolo) che contiene un carattere
+  function parAt(off: number): { idx: number; at: number } | null {
+    const ch = work?.chapters.find((c) => c.n === n);
+    if (!ch) return null;
     const parts = ch.text.split(/\n+/);
-    let pos = 0, idx = 0;
-    for (let i = 0; i < parts.length; i++) { const at = ch.text.indexOf(parts[i], pos); if (at <= o) idx = i; pos = at + parts[i].length; if (pos > o) break; }
-    return art.querySelectorAll("p")[idx] || null;
+    if (parts.length === 0) return null;
+    const o = Math.max(0, Math.min(ch.text.length - 1, Math.floor(off)));
+    let pos = 0, idx = 0, at = 0;
+    for (let i = 0; i < parts.length; i++) {
+      at = ch.text.indexOf(parts[i], pos);
+      if (at > o) break; // nel separatore prima di questo paragrafo: vale il precedente
+      idx = i;
+      pos = at + parts[i].length;
+      if (pos > o) break; // dentro questo paragrafo
+    }
+    return { idx, at };
+  }
+  function elOfChar(off: number): Element | null {
+    const art = articleRef.current, p = parAt(off);
+    return art && p ? art.querySelectorAll("p")[p.idx] || null : null;
+  }
+  // Il carattere di capitolo off nel DOM renderizzato: il suo paragrafo e l'indice LOCALE
+  // dentro il paragrafo. Serve all'atterraggio del sync al CARATTERE: il paragrafo che lo
+  // contiene può occupare più schermate da solo, e la sua cima sarebbe "una pagina" prima.
+  function charPoint(off: number): { pe: Element; k: number } | null {
+    const art = articleRef.current, p = parAt(off);
+    if (!art || !p) return null;
+    const pe = art.querySelectorAll("p")[p.idx];
+    const ch = work?.chapters.find((c) => c.n === n);
+    const parts = ch ? ch.text.split(/\n+/) : [];
+    if (!pe || !parts[p.idx]) return null;
+    return { pe, k: Math.max(0, Math.min(parts[p.idx].length - 1, Math.max(0, Math.floor(off)) - p.at)) };
+  }
+  // I nodi di testo di un elemento in ordine di lettura: le evidenziazioni spezzano i
+  // nodi, l'indice LOCALE di un carattere si ricostruisce solo percorrendoli tutti
+  function textNodesOf(pe: Element): Text[] {
+    const tns: Text[] = [];
+    (function w(el: Node) {
+      for (let k = 0; k < el.childNodes.length; k++) {
+        const c = el.childNodes[k];
+        if (c.nodeType === 3) { if ((c.textContent || "").length > 0) tns.push(c as Text); }
+        else if (c.nodeType === 1) w(c);
+      }
+    })(pe);
+    return tns;
+  }
+  // Il rettangolo DIPINTO del carattere locale k di un paragrafo: un Range di UN solo
+  // carattere, la verità del layout (come per le colonne: offsetLeft è rotto in
+  // Blink/WebKit, e qui serve il punto esatto DENTRO il paragrafo). Null se non dipinge
+  // un rettangolo proprio (non dovrebbe succedere per un carattere renderizzato).
+  function charRectLocal(pe: Element, k: number, tns?: Text[]): DOMRect | null {
+    const list = tns || textNodesOf(pe);
+    let m = 0;
+    for (const tn of list) {
+      const l = (tn.textContent || "").length;
+      if (k < m + l) {
+        const r = document.createRange();
+        r.setStart(tn, k - m); r.setEnd(tn, k - m + 1);
+        const rc = r.getClientRects();
+        return rc.length ? (rc[0] as DOMRect) : null;
+      }
+      m += l;
+    }
+    return null;
+  }
+  // Il PRIMO CARATTERE VISIBILE di un paragrafo renderizzato, come indice LOCALE (0 = la
+  // cima del paragrafo): la granularità di crengine. KOReader pusha il carattere in cima
+  // alla SUA pagina, non il paragrafo che lo contiene; senza questo il sync era esatto
+  // solo al paragrafo e dentro un paragrafo lungo (più schermate da solo) scivolava
+  // indietro di "una pagina". Si cerca per BISEZIONE sui rettangoli dipinti: lungo
+  // l'ordine di lettura il bordo del rettangolo è non-decrescente (il basso nello
+  // scorrimento, il destro nelle colonne), quindi il primo carattere oltre il taglio si
+  // trova in pochi Range, non uno per carattere. Nello scorrimento il taglio è quello
+  // della barra in alto (90, come per i paragrafi); a pagine il carattere è nella pagina
+  // corrente quando entra nella finestra da destra.
+  function firstVisibleLocal(pe: Element): number {
+    const tns = textNodesOf(pe);
+    let l = 0;
+    for (const tn of tns) l += (tn.textContent || "").length;
+    if (l === 0) return 0;
+    const vis = (k: number): boolean => {
+      const rc = charRectLocal(pe, k, tns);
+      if (!rc) return true; // non misurabile: non si torna indietro per un carattere strano
+      return paged ? rc.right > 0 : rc.bottom > 90;
+    };
+    let lo = 0, hi = l - 1, ans = -1;
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (vis(m)) { ans = m; hi = m - 1; } else lo = m + 1; }
+    return ans < 0 ? 0 : ans; // nessun carattere oltre il taglio: la cima del paragrafo
   }
   function pageOfChar(frac: number): number {
     const ch = work?.chapters.find((c) => c.n === n);
     const pe = ch ? elOfChar(Math.min(1, Math.max(0, frac)) * ch.text.length) : null;
     return pe ? pageOfEl(pe) : 0;
   }
-  // Il punto di lettura nel MODELLO A CARATTERI: il paragrafo in cima allo schermo (o
-  // alla pagina corrente). È questo che va mandato al sync KOReader: la frazione
-  // proporzionale sui pixel sfasava di paragrafi interi (titoli, spaziature, paragrafi
-  // di lunghezza diversa), e le posizioni viaggiavano sbagliate in entrambe le direzioni.
+  // Il punto di lettura nel MODELLO A CARATTERI: il PRIMO CARATTERE VISIBILE, in cima allo
+  // schermo (o alla pagina corrente), non la cima del paragrafo che lo contiene. È questo
+  // che va mandato al sync KOReader: la frazione proporzionale sui pixel sfasava di
+  // paragrafi interi (titoli, spaziature, paragrafi di lunghezza diversa), e la cima del
+  // paragrafo lasciava il sync indietro di "una pagina" dentro i paragrafi lunghi:
+  // crengine pusha il carattere in cima alla SUA pagina, e questo è il nostro equivalente.
   function charOffNow(): number | null {
     const art = articleRef.current, ch = work?.chapters.find((c) => c.n === n);
     if (!art || !ch) return null;
@@ -383,6 +475,7 @@ export default function Lettore() {
     const parts = ch.text.split(/\n+/);
     if (ps.length === 0 || parts.length === 0) return null;
     const charOf = (i: number): number => { let pos = 0; for (let k = 0; k <= i && k < parts.length; k++) { const at = ch.text.indexOf(parts[k], pos); if (k === i) return at; pos = at + parts[k].length; } return 0; };
+    const cap = (i: number, k: number): number => Math.min(ch.text.length - 1, charOf(i) + Math.min(k, Math.max(0, (parts[i] || "").length - 1)));
     if (paged) {
       // la cima della pagina è la coda del paragrafo prima: si prende quello, mai oltre
       // il punto che stai leggendo (stessa regola del passaggio pagine→scorrimento)
@@ -390,10 +483,10 @@ export default function Lettore() {
       for (let i = 0; i < ps.length; i++) { if (pageOfEl(ps[i]) >= pg) { best = i; break; } prev = i; }
       if (best >= 0 && pageOfEl(ps[best]) > pg) best = prev >= 0 ? prev : best;
       if (best < 0) best = prev;
-      return best >= 0 ? charOf(best) : null;
+      return best >= 0 ? cap(best, firstVisibleLocal(ps[best])) : null; // il primo carattere della COLONNA corrente
     }
     for (let i = 0; i < ps.length && i < parts.length; i++) {
-      if (ps[i].getBoundingClientRect().bottom > 90) return charOf(i); // primo paragrafo visibile
+      if (ps[i].getBoundingClientRect().bottom > 90) return cap(i, firstVisibleLocal(ps[i])); // primo carattere visibile
     }
     return null; // lo schermo è sotto l'ultimo paragrafo (controlli di fine capitolo)
   }
@@ -580,7 +673,7 @@ export default function Lettore() {
     const frac = Math.min(1, Math.max(0, y));
     let tot = 0, before = 0;
     for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < n) before += (c.text || "").length; }
-    const chars = charOffNow() ?? Math.floor(frac * chapter.text.length); // il paragrafo vero, non la proporzione
+    const chars = charOffNow() ?? Math.floor(frac * chapter.text.length); // il carattere in cima allo schermo, non la proporzione
     return { pct: tot > 0 ? (before + Math.min(chars, chapter.text.length)) / tot : 0, frac, chars };
   }
   // Atterraggio dal record remoto: capitolo (dal frammento dell'XPointer, o dalla mappa
@@ -674,10 +767,16 @@ export default function Lettore() {
       const el = articleRef.current;
       if (jump.find) { const m = el?.querySelector("mark"); if (m) { if (paged) setPg(pageOfEl(m)); else m.scrollIntoView({ block: "center" }); return; } }
       if (jump.off !== undefined && el) {
-        // atterraggio del sync KOReader: al PARAGRAFO che contiene quel carattere,
-        // non alla frazione proporzionale dei pixel (i titoli e le spaziature
-        // spostano il punto anche di uno schermo intero nei capitoli veri)
-        const pe = elOfChar(jump.off);
+        // atterraggio del sync KOReader: al CARATTERE, la granularità di crengine (quel
+        // carattere finisce in cima allo schermo, come era in cima alla pagina di chi ha
+        // scritto il record), non alla frazione proporzionale dei pixel (i titoli e le
+        // spaziature spostano il punto anche di uno schermo intero nei capitoli veri) e
+        // nemmeno alla cima del PARAGRAFO: dentro un paragrafo lungo (più schermate da
+        // solo) sarebbe indietro di "una pagina"
+        const cp = charPoint(jump.off);
+        const rc = cp ? charRectLocal(cp.pe, cp.k) : null;
+        if (rc) { if (paged) setPg(pageOfRect(rc)); else window.scrollTo(0, rc.top + window.scrollY - 80); return; }
+        const pe = cp ? cp.pe : elOfChar(jump.off); // carattere non misurabile: il paragrafo, come prima
         if (pe) { if (paged) setPg(pageOfEl(pe)); else window.scrollTo(0, pe.getBoundingClientRect().top + window.scrollY - 80); return; }
       }
       if (jump.y !== undefined && el) {

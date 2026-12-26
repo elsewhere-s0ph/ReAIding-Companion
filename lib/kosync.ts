@@ -401,7 +401,7 @@ export async function ksPushGuarded(cfg: KSyncCfg, bookId: string, doc: string, 
 // --- Push mentre si legge: mai più spesso di ogni 30 s (come il debounce di KOReader)
 // e solo se la percentuale è davvero cambiata. Prima di scrivere si GUARDA il record sul
 // server (planKsPush): la nostra posizione non sovrascrive mai una più avanti. Il
-// chiamante passa i CARATTERI del paragrafo in cima alla lettura (il modello vero,
+// chiamante passa i CARATTERI del primo carattere visibile in cima allo schermo (il modello vero,
 // non la proporzione sui pixel). Gli errori sono silenziosi.
 let lastAt = 0;
 let lastPct = -1;
