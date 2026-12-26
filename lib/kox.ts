@@ -37,7 +37,9 @@
 import { get, set, del } from "idb-keyval";
 
 // --- XHTML degli item dello spine (grezzo: a sync time si ri-walka il DOM) ---
-export type SpineHtml = { f: number; h: string };
+// c = caratteri del testo pulito dell'item: il peso di OGNI item dello spine nel
+// modello di percentuale del libro intero (vedi itemCharsOf qui sotto).
+export type SpineHtml = { f: number; h: string; c?: number };
 const key = (id: string) => "xp_" + id;
 const MAX_RAW = 8_000_000;
 
@@ -57,9 +59,14 @@ export async function saveSpine(bookId: string, items: SpineHtml[] | undefined) 
     const total = items.reduce((n, i) => n + i.h.length, 0);
     if (total > MAX_RAW) return;
     const zipped = typeof CompressionStream !== "undefined";
-    const out: { f: number; g?: Uint8Array; h?: string }[] = [];
-    for (const it of items) out.push(zipped ? { f: it.f, g: await gzip(it.h) } : { f: it.f, h: it.h });
+    const out: { f: number; g?: Uint8Array; h?: string; c?: number }[] = [];
+    for (const it of items) out.push(zipped ? { f: it.f, g: await gzip(it.h), c: it.c } : { f: it.f, h: it.h, c: it.c });
     await set(key(bookId), { v: 1, zipped, items: out });
+    // il record è appena cambiato (import o re-collegamento): le cache di sessione
+    // non devono più servire la mappa VECCHIA di questo libro
+    spineCache.delete(bookId);
+    for (const k of walkCache.keys()) if (k.startsWith(bookId + "|")) walkCache.delete(k);
+    charsCache.delete(bookId);
   } catch { /* il libro resta al livello capitolo */ }
 }
 export async function delSpine(bookId: string) { try { await del(key(bookId)); } catch { /* ignora */ } }
@@ -326,6 +333,51 @@ async function walkOf(bookId: string, frag: number): Promise<Walk | null> {
   walkCache.set(ck, w);
   cacheTrim(walkCache, ck, 6);
   return w;
+}
+
+// --- Caratteri di TUTTI gli item dello spine: il modello di percentuale del libro ---
+// La percentuale che viaggia nel sync dev'essere la frazione REALE del libro: i
+// caratteri di OGNI item dello spine, anche quelli scartati dai capitoli perché
+// troppo corti (copertina, indice, pagine di glossa). È così che contano gli altri
+// client (CrossInk: locations ~caratteri di ogni item, o byte dei file in fallback;
+// KOReader: tutto il documento renderizzato): contando solo i capitoli tenuti, chi
+// ha appena passato gli item scartati sembrava più avanti di quanto era (o meno), e
+// i gate sulle percentuali (il confronto di KOReader e lo smart sync di CrossInk)
+// invertivano l'ordine reale delle posizioni. c è salvato all'import da parseEpub;
+// per i libri collegati con una versione senza c si calcola UNA volta dallo spine
+// già salvato e si riscrive nel record (dopo è gratis).
+export type ItemChars = { f: number; c: number }[];
+const charsCache = new Map<string, Promise<ItemChars | null>>();
+export async function itemCharsOf(bookId: string): Promise<ItemChars | null> {
+  let p = charsCache.get(bookId);
+  if (!p) {
+    p = (async () => {
+      try {
+        const raw: any = await get(key(bookId));
+        if (!raw || raw.v !== 1 || !Array.isArray(raw.items) || raw.items.length === 0) return null;
+        const out: { f: number; c: number }[] = [];
+        let missing = false;
+        for (const it of raw.items) {
+          if (typeof it.f === "number" && typeof it.c === "number") { out.push({ f: it.f, c: it.c }); continue; }
+          missing = true;
+          const spine = await spineOf(bookId);
+          const w = spine && spine[it.f] ? walkXhtml(spine[it.f]) : null;
+          out.push({ f: it.f, c: w ? w.clean.length : 0 });
+        }
+        if (missing) {
+          // write-back: la prossima sessione non ri-walka il libro
+          try {
+            await set(key(bookId), { ...raw, items: raw.items.map((it: any, i: number) => ({ ...it, c: out[i].c })) });
+          } catch { /* resta calcolato a mente per questa sessione */ }
+        }
+        out.sort((a, b) => a.f - b.f);
+        return out;
+      } catch { return null; }
+    })();
+    charsCache.set(bookId, p);
+    cacheTrim(charsCache, bookId, 2);
+  }
+  return p;
 }
 
 // L'XPointer PROFONDO della posizione off (caratteri del nostro capitolo): il punto

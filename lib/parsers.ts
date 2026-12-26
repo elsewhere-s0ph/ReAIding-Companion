@@ -4,10 +4,12 @@ import { xhtmlText } from "./kox";
 import type { Chapter } from "./library";
 import { partialMD5 } from "./kosync";
 
-export type Parsed = { title: string; author: string; cover?: string; chapters: Chapter[]; pmd5?: string; spineXhtml?: { f: number; h: string }[] };
+export type Parsed = { title: string; author: string; cover?: string; chapters: Chapter[]; pmd5?: string; spineXhtml?: { f: number; h: string; c?: number }[] };
 // spineXhtml: l'XHTML grezzo degli item dello spine di ogni EPUB. Serve al sync ESATTO
 // con KOReader (lib/kox.ts): ri-costruisce il DOM come lo vede crengine per puntare la
-// posizione al carattere dentro il capitolo, non solo alla sua cima.
+// posizione al carattere dentro il capitolo, non solo alla sua cima. c = caratteri del
+// testo pulito dell'item: il peso di OGNI item nella percentuale del libro intero
+// (lib/kox.ts itemCharsOf), anche quelli scartati dai capitoli perché troppo corti.
 
 const clean = (s: string) => s.replace(/\r/g, "").replace(/[ \t]+/g, " ").replace(/\n[ \t]+/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 
@@ -93,9 +95,10 @@ export async function parseEpub(file: File): Promise<Parsed> {
     frag++;
     const href = manifest[ref.getAttribute("idref") || ""];
     if (href) {
-      const h = await read(base + decodeURIComponent(href)); // letto una volta sola: testo e mappa dallo stesso sorgente
-      spineXhtml.push({ f: frag, h });
-      items.push({ ...htmlToText(h), frag });
+      const h = await read(base + decodeURIComponent(href)); // letto una volta sola: testo, mappa e caratteri dallo stesso sorgente
+      const t = htmlToText(h);
+      spineXhtml.push({ f: frag, h, c: t.text.length });
+      items.push({ ...t, frag });
     }
   }
   return { title, author, cover: await epubCover(zip, opf, base), chapters: finalize(items), pmd5, spineXhtml };

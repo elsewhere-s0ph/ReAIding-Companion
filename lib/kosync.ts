@@ -229,12 +229,47 @@ function clearPending(bookId: string) {
   } catch { /* ignora */ }
 }
 
-// Percentuale del libro (0-1) -> capitolo nostro, pesando i capitoli per i loro caratteri
-export function chapterOfPct(chapters: { n: number; text: string }[], pct: number): number {
+// --- Il modello di percentuale del libro: la frazione a caratteri di TUTTO lo spine ---
+// È il modello con cui contano gli altri client (CrossInk: locations ~caratteri di
+// ogni item, fallback byte dei file; KOReader: tutto il documento renderizzato), non
+// uno nostro: noi siamo gli ultimi arrivati e la percentuale deve essere confrontabile
+// con la loro, perché i gate di upload/atterraggio la confrontano (KOReader al pull e
+// CrossInk nello smart sync). Contare solo i capitoli tenuti invertiva l'ordine reale.
+// I pesi per item (itemCharsOf in lib/kox.ts) coprono anche gli item scartati dai
+// capitoli perché troppo corti; books senza mappa (MOBI, capitoli divisi da noi,
+// EPUB importati prima del sync) restano sul modello vecchio: proporzionale ai
+// capitoli tenuti, che senza frammenti è tutto ciò che sappiamo.
+// (I pesi per item arrivano da itemCharsOf in lib/kox.ts: { f, c }[] in ordine di spine.)
+export type BookChars = { total: number; before: Record<number, number> };
+export function bookCharsOf(items: { f: number; c: number }[]): BookChars {
+  const total = items.reduce((a, x) => a + x.c, 0);
+  const before: Record<number, number> = {};
+  let seen = 0;
+  for (const x of items) { before[x.f] = seen; seen += x.c; }
+  return { total, before };
+}
+
+// Percentuale del libro (0-1) -> capitolo nostro. Col modello del libro intero (bc dal
+// libro collegato) il punto ricade in un item preciso dello spine: se cade in un item
+// scartato (copertina, indice) si atterra nel capitolo tenuto PRECEDENTE, mai oltre.
+// Senza bc: pesando i capitoli per i loro caratteri (il modello vecchio).
+export function chapterOfPct(chapters: { n: number; text: string; frag?: number }[], pct: number, bc?: BookChars | null): number {
+  const p = Math.min(1, Math.max(0, pct));
+  if (bc && bc.total > 0 && chapters.length > 0 && chapters.every((c) => c.frag)) {
+    const want = p * bc.total;
+    let prev = chapters[0].n;
+    for (const c of chapters) {
+      const start = bc.before[c.frag as number] ?? 0;
+      if (want < start) break; // il punto sta in un item prima di questo capitolo (scartato): resta il capitolo prima
+      if (want < start + (c.text || "").length) return c.n;
+      prev = c.n;
+    }
+    return prev; // oltre l'ultimo capitolo tenuto (item scartati di coda): l'ultimo, mai oltre
+  }
   const lens = chapters.map((c) => (c.text || "").length);
   const total = lens.reduce((a, b) => a + b, 0);
   if (total <= 0 || chapters.length === 0) return 1;
-  let want = Math.min(1, Math.max(0, pct)) * total, seen = 0;
+  let want = p * total, seen = 0;
   for (let i = 0; i < chapters.length; i++) {
     seen += lens[i];
     if (want < seen) return chapters[i].n;
@@ -314,7 +349,7 @@ const ownRec = (rec: { device: string; device_id?: string }): boolean => {
 // - Frammento non riconosciuto o formato sconosciuto → null: il chiamante cade sulla mappa
 //   percentuale (col suo bias prudente).
 export type KsLand = { cap: number; frac: number | null; off: number | null };
-export async function ksLanding(bookId: string, chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>): Promise<KsLand | null> {
+export async function ksLanding(bookId: string, chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>, bc?: BookChars | null): Promise<KsLand | null> {
   const frag = ksXpFrag(rec.progress);
   if (frag !== null) {
     const c = chapters.find((x) => x.frag === frag);
@@ -327,6 +362,14 @@ export async function ksLanding(bookId: string, chapters: { n: number; text: str
     }
     let tot = 0, before = 0;
     if (!ownRec(rec)) return { cap: c.n, frac: 0, off: null }; // ridotto di un ALTRO client: dice solo "questo capitolo", la sua percentuale vive in un altro modello (Readest: pagine): si atterra alla cima, MAI stime dentro il capitolo
+    if (bc && bc.total > 0) {
+      // record nostro: la percentuale viaggia nel modello del libro intero (caratteri
+      // di TUTTI gli item); i caratteri prima del frammento sono quelli, non la somma
+      // dei soli capitoli tenuti
+      const b = bc.before[c.frag as number] ?? 0;
+      const frac = (rec.percentage * bc.total - b) / len;
+      return { cap: c.n, frac: Math.min(1, Math.max(0, frac)), off: null };
+    }
     for (const x of chapters) { tot += (x.text || "").length; if (x.n < c.n) before += (x.text || "").length; }
     const frac = tot > 0 ? (rec.percentage * tot - before) / len : 0;
     return { cap: c.n, frac: Math.min(1, Math.max(0, frac)), off: null };

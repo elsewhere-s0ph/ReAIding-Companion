@@ -471,6 +471,7 @@ export const EN: Record<string, string> = {
   "Cerca": "Search",
   "Cerca in tutti i libri letti": "Search across the books you have read",
   "Ricerche recenti": "Recent searches",
+  "Rigenera impronta e mappa": "Regenerate fingerprint and map",
   "Cancella": "Clear",
   "La ricerca copre solo i capitoli che hai già letto: nessuno spoiler.": "The search only covers chapters you have already read: no spoilers.",
   "Esporta memoria in Markdown": "Export memory as Markdown",

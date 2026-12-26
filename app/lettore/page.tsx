@@ -16,8 +16,8 @@ import { getSearches, pushSearch } from "@/lib/searchhist";
 import { annotationsMarkdown, bookmarksMarkdown, fileName } from "@/lib/exportnotes";
 import { saveFile } from "@/lib/savefile";
 import { t } from "@/lib/i18n";
-import { chapterOfPct, KS_LAND_BIAS, ksyncOn, ksLanding, ksPull, ksPushGuarded, lastSync, loadKSync, partialMD5, pushThrottled, resetThrottle, setLastSync, type KSyncRec } from "@/lib/kosync";
-import { saveSpine } from "@/lib/kox";
+import { bookCharsOf, chapterOfPct, KS_LAND_BIAS, ksyncOn, ksLanding, ksPull, ksPushGuarded, lastSync, loadKSync, partialMD5, pushThrottled, resetThrottle, setLastSync, type BookChars, type KSyncRec } from "@/lib/kosync";
+import { itemCharsOf, saveSpine } from "@/lib/kox";
 
 // Aspetto del testo. I campi aggiunti nel tempo si fondono con i default:
 // un salvataggio fatto da una versione vecchia resta valido.
@@ -113,6 +113,7 @@ export default function Lettore() {
   const colWRef = useRef(0); // larghezza REALE (frazionaria) della colonna: clientWidth arrotonda all'intero e lo sfasamento si accumula pagina dopo pagina
   const posNRef = useRef(-1); // capitolo dell'ultimo savePos: cambiando capitolo la frazione del vecchio non deve finire nello Shield del nuovo
   const linkInput = useRef<HTMLInputElement>(null); // file EPUB da collegare a KOReader Sync (libri aggiunti prima del sync)
+  const bookCharsRef = useRef<BookChars | null>(null); // pesi di caratteri di TUTTI gli item dello spine: il modello di percentuale del libro intero (null = libro senza mappa: modello vecchio sui capitoli tenuti)
   const goRef = useRef<(next: number, to?: { y?: number; find?: boolean; ann?: string; off?: number }, fromSync?: boolean) => void>(() => {}); // go() fresco d'ogni render: il pull all'apertura parte da una closure dove work è ancora null
   const autoMem = useAutoMemStatus();
   const rateWait = useRateWait();
@@ -175,6 +176,7 @@ export default function Lettore() {
       // (fisiologico: due app mappano la percentuale in modo leggermente diverso);
       // il salto atterra nel capitolo mappato sui caratteri, mai oltre il punto letto
       // (e per i record di un altro reAIding, al punto esatto dentro il capitolo).
+      if (w.pmd5) getBookChars(w.id); // i pesi del libro intero, pronti per il primo push
       const cfg = loadKSync();
       if (cfg && w.pmd5) {
         ksPull(cfg, w.pmd5).then(async (rec) => {
@@ -182,15 +184,22 @@ export default function Lettore() {
           const last = lastSync(w.id);
           if (last && rec.timestamp <= last.ts) return;
           setLastSync(w.id, rec.timestamp, rec.percentage * 100); // visto, qualunque cosa si decida
-          const total = w.chapters.reduce((a, c) => a + (c.text || "").length, 0);
-          let before = 0;
-          for (const c of w.chapters) if (c.n < w.current) before += (c.text || "").length;
-          const lpct = total > 0 ? (before / total) * 100 : 0; // alla riapertura sei alla cima del capitolo del segnalibro
+          const bc = await getBookChars(w.id); // i pesi del libro intero, se non erano ancora pronti
+          const cur = w.chapters.find((c) => c.n === w.current);
+          const curFrag = cur && typeof cur.frag === "number" ? cur.frag : undefined;
+          let lpct = 0; // alla riapertura sei alla cima del capitolo del segnalibro
+          if (bc && bc.total > 0 && curFrag) lpct = ((bc.before[curFrag] ?? 0) / bc.total) * 100;
+          else {
+            const total = w.chapters.reduce((a, c) => a + (c.text || "").length, 0);
+            let before = 0;
+            for (const c of w.chapters) if (c.n < w.current) before += (c.text || "").length;
+            lpct = total > 0 ? (before / total) * 100 : 0;
+          }
           const rpct = rec.percentage * 100;
           // atterraggio: capitolo esatto dal frammento dell'XPointer (o dalla mappa
           // percentuale col bias); se la posizione si risolve al carattere, anche la
           // frazione esatta dentro il capitolo (KOReader o altri reAIding con la mappa)
-          const land = await ksOffer(w.id, w.chapters, rec, w.current, 0, 0);
+          const land = await ksOffer(w.id, w.chapters, rec, w.current, 0, 0, bc);
           if (!land) return;
           // salto di CAPITOLO: serve il margine fisiologico dell'1,5% (le percentuali
           // delle due app non sono confrontabili); NELLO STESSO capitolo il confronto
@@ -244,7 +253,9 @@ export default function Lettore() {
         for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < cn) before += (c.text || "").length; }
         const frac = Math.min(1, Math.max(0, y));
         const chars = charOffNow() ?? Math.floor(frac * ch.text.length); // il primo carattere visibile, non la proporzione
-        pushThrottled(work.id, work.pmd5, work.chapters, ch, chars, tot > 0 ? (before + Math.min(chars, ch.text.length)) / tot : 0);
+        // prima il modello del libro intero (come contano gli altri client), poi il vecchio
+        const whole = pctOf(bookCharsRef.current, ch.frag, chars, ch.text.length);
+        pushThrottled(work.id, work.pmd5, work.chapters, ch, chars, whole !== null ? whole : tot > 0 ? (before + Math.min(chars, ch.text.length)) / tot : 0);
       }
     };
     // al cambio capitolo (o al primo avvio) niente salvataggio immediato: la frazione
@@ -659,21 +670,41 @@ export default function Lettore() {
         }
       } catch { /* senza frammenti il sync resta solo in percentuale */ }
       setWork(next);
+      getBookChars(work.id); // i pesi del libro intero, dallo spine appena (ri)salvato
       setNote(t("Impronta salvata: libro collegato a KOReader."));
       resetThrottle();
     } catch { setNote(t("Non riesco a leggere questo file.")); }
   }
 
   // --- KOReader Sync a mano (pannello Aa): manda e prendi la posizione quando vuoi ---
+  // I pesi del libro intero (caratteri di TUTTI gli item dello spine, anche gli item
+  // scartati dai capitoli): è il modello con cui gli altri client contano la
+  // percentuale, e il gate di KOReader/CrossInk la confronta. Letti una volta per
+  // sessione (in kox è una cache); null = libro senza mappa: si resta sul modello
+  // vecchio, proporzionale ai soli capitoli tenuti.
+  async function getBookChars(id: string): Promise<BookChars | null> {
+    const ic = await itemCharsOf(id);
+    const bc = ic && ic.length ? bookCharsOf(ic) : null;
+    bookCharsRef.current = bc;
+    return bc;
+  }
+  function pctOf(bc: BookChars | null, frag: number | undefined, chars: number, len: number): number | null {
+    // la frazione REALE del libro: caratteri di tutti gli item prima del mio + quanto
+    // sono entrato nel mio, sui caratteri di tutto lo spine. null = modello vecchio.
+    if (!bc || bc.total <= 0 || !frag) return null;
+    return (Math.min(chars, len) + (bc.before[frag] ?? 0)) / bc.total;
+  }
   function ksPosNow(): { pct: number; frac: number; chars: number } | null {
     if (!work || !chapter) return null;
     const el = articleRef.current;
     if (!el) return null;
     const y = paged ? Math.min(1, (pg + 1) / Math.max(1, tp)) : Math.min(1, Math.max(0, (window.scrollY - el.offsetTop + 80) / Math.max(1, el.offsetHeight)));
     const frac = Math.min(1, Math.max(0, y));
-    let tot = 0, before = 0;
-    for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < n) before += (c.text || "").length; }
     const chars = charOffNow() ?? Math.floor(frac * chapter.text.length); // il carattere in cima allo schermo, non la proporzione
+    const whole = pctOf(bookCharsRef.current, chapter.frag, chars, chapter.text.length);
+    if (whole !== null) return { pct: whole, frac, chars };
+    let tot = 0, before = 0; // modello vecchio (MOBI, libro senza mappa): i soli capitoli tenuti
+    for (const c of work.chapters) { tot += (c.text || "").length; if (c.n < n) before += (c.text || "").length; }
     return { pct: tot > 0 ? (before + Math.min(chars, chapter.text.length)) / tot : 0, frac, chars };
   }
   // Atterraggio dal record remoto: capitolo (dal frammento dell'XPointer, o dalla mappa
@@ -682,8 +713,8 @@ export default function Lettore() {
   // adesso dentro il capitolo myN: NELLO STESSO capitolo si offre il salto solo se il
   // punto remoto è più avanti di almeno 40 caratteri (altrimenti siamo noi più avanti);
   // senza punto esatto si torna al confronto approssimato di una volta.
-  async function ksOffer(bookId: string, chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>, myN: number, myFrac: number, myChars: number): Promise<{ cap: number; frac: number | null; off: number | null } | null> {
-    const land = (await ksLanding(bookId, chapters, rec)) ?? { cap: chapterOfPct(chapters, Math.max(0, rec.percentage - KS_LAND_BIAS)), frac: null as number | null, off: null as number | null };
+  async function ksOffer(bookId: string, chapters: { n: number; text: string; frag?: number }[], rec: NonNullable<KSyncRec>, myN: number, myFrac: number, myChars: number, bc: BookChars | null): Promise<{ cap: number; frac: number | null; off: number | null } | null> {
+    const land = (await ksLanding(bookId, chapters, rec, bc)) ?? { cap: chapterOfPct(chapters, Math.max(0, rec.percentage - KS_LAND_BIAS), bc), frac: null as number | null, off: null as number | null };
     if (land.cap < myN) return null;
     if (land.cap === myN) {
       if (land.off !== null) {
@@ -713,7 +744,8 @@ export default function Lettore() {
     if (!rec) { setNote(t("KOReader Sync: il server non risponde.")); return; }
     setLastSync(work.id, rec.timestamp, rec.percentage * 100); // visto, qualunque cosa si decida (come all'apertura)
     const pos = ksPosNow();
-    const land = await ksOffer(work.id, work.chapters, rec, n, pos ? pos.frac : 0, pos ? pos.chars : 0);
+    const bc = await getBookChars(work.id); // il modello del libro intero, fresco (collegaEpub può averlo rigenerato)
+    const land = await ksOffer(work.id, work.chapters, rec, n, pos ? pos.frac : 0, pos ? pos.chars : 0, bc);
     if (!land) { setNote(t("Nessuna posizione più avanti su KOReader.")); return; }
     if (window.confirm(t("Su KOReader sei più avanti: capitolo {n} (≈{p}% del libro).\n\nLo Spoiler Shield considererà letti tutti i capitoli fino al {n}: l'AI potrà rivelarti ciò che succede fino a lì.\n\nSalti lì?", { n: land.cap, p: Math.round(rec.percentage * 100) }))) {
       resetThrottle();
@@ -1011,221 +1043,3 @@ export default function Lettore() {
   const charsRead = charsBefore + Math.min(1, Math.max(0, chapFrac)) * (chapter ? chapter.text.length : 0);
   const pct = Math.min(100, Math.round((charsRead / Math.max(1, charsTotal)) * 100));
   const rem = bookSecs >= 60 && charsRead > 0 ? Math.round(((charsTotal - charsRead) * bookSecs) / charsRead) : 0;
-  const fmtDur = (s: number) => { const h = Math.floor(s / 3600); const m = Math.round((s % 3600) / 60); return h <= 0 ? m + " min" : m > 0 ? h + " h " + m + " min" : h + " h"; };
-  const prog = pct + "%" + (rem > 0 ? " · " + t("ancora ≈ {dur}", { dur: fmtDur(rem) }) : "");
-  const chapterNote = visibleAnn(anns).find((a) => a.kind === "note" && a.chapter === n);
-  return (
-    <main className={paged ? "" : open ? "pb-[28rem]" : "pb-40"}>
-      {immerse ? (
-        <div className="fixed right-3 top-3 z-50 flex gap-1 rounded-full bg-surface-container/90 px-1 py-1 shadow-md backdrop-blur">
-          <button onClick={() => toggle("aa")} aria-label={t("Aspetto del testo")} className="icon-btn text-base font-semibold">Aa</button>
-          <button onClick={toggleImmerse} aria-label={t("Esci dalla modalità a tutto schermo")} className="icon-btn"><Icon name="close" /></button>
-        </div>
-      ) : (
-      <TopBar title={work.title} sub={t("Capitolo {n} di {total}", { n, total }) + (paged ? " · " + t("p. {x} di {y}", { x: Math.min(pg + 1, tp), y: tp }) : "") + " · " + prog} back="/libreria" backLabel={t("Libreria")}
-        actions={<div className="flex basis-full flex-wrap items-center justify-center gap-1 sm:basis-auto">
-          <button onClick={toggleImmerse} aria-label={t("Modalità a tutto schermo")} aria-pressed={immerse} className="icon-btn"><Icon name="eye" /></button>
-          <button onClick={() => toggle("find")} aria-label={t("Cerca nel libro")} aria-expanded={panel === "find"} className="icon-btn"><Icon name="search" /></button>
-          <button onClick={() => toggle("bm")} aria-label={t("Segnalibri")} aria-expanded={panel === "bm"} className="icon-btn"><Icon name="bookmark" /></button>
-          <button onClick={() => toggle("ann")} aria-label={t("Annotazioni")} aria-expanded={panel === "ann"} className="icon-btn"><Icon name="list" /></button>
-          <button onClick={() => toggle("aa")} aria-label={t("Aspetto del testo")} aria-expanded={panel === "aa"} className="icon-btn text-base font-semibold">Aa</button>
-          <Link href={`/memoria?id=${work.id}`} aria-label={t("Memoria narrativa")} className="icon-btn"><Icon name="bulb" /></Link>
-        </div>} />
-      )}
-      {!immerse && <div className="progress -mx-4 w-[calc(100%+2rem)] rounded-none md:-mx-8 md:w-[calc(100%+4rem)]" role="progressbar" aria-label={t("Avanzamento nel libro")} aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${(charsRead / Math.max(1, charsTotal)) * 100}%` }} /></div>}
-
-      {sel && !edit && (
-        <div className="fixed z-50 flex items-center gap-1 rounded-full bg-surface-high px-2 py-1.5 shadow-[0_6px_24px_rgb(0_0_0/0.25)]" style={{ left: sel.x, top: sel.y }} role="toolbar" aria-label={t("Annotazioni")}>
-          {HL_COLORS.map((c, i) => (
-            <button key={i} onClick={() => addHl(i)} aria-label={t("Evidenzia") + " " + (i + 1)} className="h-8 w-8 rounded-full transition active:scale-95" style={{ background: c }} />
-          ))}
-          <button onClick={noteFromSel} className="ml-1 rounded-full px-3 py-1 text-sm font-semibold text-on-surface-variant hover:bg-on-surface/10">{t("Nota")}</button>
-        </div>
-      )}
-      {edit && (
-        <div className="fixed z-50 w-[260px] max-w-[92vw] rounded-3xl bg-surface-high p-4 shadow-[0_6px_28px_rgb(0_0_0/0.25)]" style={{ left: editBox?.x ?? 16, top: editBox?.y ?? 16 }} role="dialog" aria-label={t("Annotazioni")}>
-          {edit.kind === "hl" && <p className="text-sm italic text-on-surface-variant">{edit.quote}</p>}
-          <textarea value={draftNote} onChange={(e) => setDraftNote(e.target.value)} placeholder={t("Scrivi una nota...")} rows={edit.kind === "note" ? 5 : 3} aria-label={t("La tua nota")}
-            className="mt-2 w-full rounded-2xl border-2 border-transparent bg-surface-lowest p-3 text-base text-on-surface placeholder:text-on-surface-variant/70 focus:border-primary focus:outline-none" />
-          {edit.kind === "hl" && (
-            <div className="mt-2 flex items-center gap-1.5" aria-label={t("Cambia colore")}>
-              {HL_COLORS.map((c, i) => (
-                <button key={i} onClick={() => setEdit({ ...edit, color: i })} aria-label={t("Cambia colore") + " " + (i + 1)} className={"h-7 w-7 rounded-full border-2 transition active:scale-95 " + (edit.color === i ? "border-on-surface" : "border-transparent")} style={{ background: c }} />
-              ))}
-            </div>
-          )}
-          <div className="mt-2 flex items-center justify-between gap-1">
-            <button onClick={confirmEdit} className="btn btn-filled btn-sm">{t("Salva nota")}</button>
-            <button onClick={() => removeAnn(edit.id)} aria-label={t("Elimina annotazione")} className="icon-btn h-10 w-10 text-error"><Icon name="trash" /></button>
-            <button onClick={() => setEdit(null)} aria-label={t("Chiudi")} className="icon-btn h-10 w-10"><Icon name="close" /></button>
-          </div>
-        </div>
-      )}
-      {panel && (
-        <>
-          <div className="fixed inset-0 z-30 bg-black/30" onClick={() => { if (panel) toggle(panel); }} aria-hidden="true" />
-          <section className="card fixed left-1/2 top-1/2 z-40 max-h-[76vh] w-[min(68ch,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 space-y-3 overflow-y-auto overscroll-contain shadow-[0_12px_48px_rgb(0_0_0/0.35)]" aria-label={panel === "aa" ? t("Aspetto del testo") : panel === "find" ? t("Cerca nel libro") : panel === "bm" ? t("Segnalibri") : t("Annotazioni")}>
-          {panel === "aa" && (<>
-            <label className="flex cursor-pointer items-center justify-between gap-2">
-              <span className="text-sm font-bold">{t("Solo per questo libro")}</span>
-              <input type="checkbox" checked={own} onChange={(e) => toggleOwn(e.target.checked)} className="h-5 w-5 shrink-0 accent-[rgb(var(--c-primary))]" />
-            </label>
-            {own && <p className="text-xs text-on-surface-variant">{t("Questo libro ricorda il suo aspetto; gli altri libri usano quello generale.")}</p>}
-            <label className="flex cursor-pointer items-center justify-between gap-2">
-              <span className="text-sm font-bold">{t("Schermo sempre attivo")}</span>
-              <input type="checkbox" checked={awake} onChange={(e) => { setAwake(e.target.checked); try { localStorage.setItem("rc_awake", e.target.checked ? "1" : "0"); } catch { /* ignora */ } }} className="h-5 w-5 shrink-0 accent-[rgb(var(--c-primary))]" />
-            </label>
-            <div><p className="mb-2 text-sm font-bold">{t("Modalità di lettura")}</p><div className="flex flex-wrap gap-2">
-              {([[false, "Scorri"], [true, "Pagine"]] as const).map(([k, l]) => <button key={String(k)} onClick={() => togglePaged(k)} aria-pressed={paged === k} className={chip(paged === k)}>{t(l)}</button>)}</div>
-              <p className="mt-1 text-xs text-on-surface-variant">{t("Con Pagine giri la pagina con un tap ai bordi o con uno swipe.")}</p></div>
-            <div className="flex items-center justify-between gap-2"><span className="text-sm font-bold">{t("Dimensione")}</span>
-              <span className="flex items-center gap-1"><button onClick={() => resize(-2)} disabled={size <= 14} aria-label={t("Testo più piccolo")} className="icon-btn text-sm font-semibold">A−</button><span className="w-8 text-center text-sm">{size}</span><button onClick={() => resize(2)} disabled={size >= 30} aria-label={t("Testo più grande")} className="icon-btn text-lg font-semibold">A+</button></span></div>
-            <div><p className="mb-2 text-sm font-bold">{t("Tema")}</p><div className="flex flex-wrap gap-2">
-              {([["auto", "Come l'app"], ["light", "Chiaro"], ["sepia", "Seppia"], ["sage", "Salvia"], ["dark", "Scuro"], ["oled", "Nero OLED"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ theme: k })} aria-pressed={look.theme === k} className={chip(look.theme === k)}>{t(l)}</button>)}</div></div>
-            <div><p className="mb-2 text-sm font-bold">{t("Carattere")}</p><div className="flex flex-wrap gap-2">
-              {(["serif", "sans", "literata", "atkinson", "dyslexic"] as const).map((k) => <button key={k} onClick={() => changeLook({ font: k })} aria-pressed={look.font === k} className={chip(look.font === k)}>{t(FONTS[k].label)}</button>)}</div></div>
-            <div><div className="mb-1 flex items-center justify-between"><p className="text-sm font-bold">{t("Interlinea")}</p><span className="text-sm text-on-surface-variant">{look.lh.toFixed(2)}</span></div>
-              <input type="range" min={1.3} max={2.3} step={0.05} value={look.lh} onChange={(e) => setLook((cur) => ({ ...cur, lh: Number(e.target.value) }))} onPointerUp={() => saveLook(look)} onKeyUp={() => saveLook(look)} onBlur={() => saveLook(look)} aria-label={t("Interlinea")} className="w-full accent-[rgb(var(--c-primary))]" /></div>
-            <div><p className="mb-2 text-sm font-bold">{t("Larghezza")}</p><div className="flex flex-wrap gap-2">
-              {([["narrow", "Stretta"], ["normal", "Normale"], ["wide", "Ampia"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ width: k })} aria-pressed={look.width === k} className={chip(look.width === k)}>{t(l)}</button>)}</div></div>
-            <div><p className="mb-2 text-sm font-bold">{t("Allineamento")}</p><div className="flex flex-wrap gap-2">
-              {([[false, "Normale"], [true, "Giustificato"]] as const).map(([k, l]) => <button key={String(k)} onClick={() => changeLook({ justify: k })} aria-pressed={look.justify === k} className={chip(look.justify === k)}>{t(l)}</button>)}</div></div>
-            <div><p className="mb-2 text-sm font-bold">{t("Spaziatura paragrafi")}</p><div className="flex flex-wrap gap-2">
-              {([["compact", "Compatta"], ["normal", "Normale"], ["airy", "Ampia"]] as const).map(([k, l]) => <button key={k} onClick={() => changeLook({ para: k })} aria-pressed={look.para === k} className={chip(look.para === k)}>{t(l)}</button>)}</div></div>
-            <div className="flex justify-end">
-              <button onClick={resetLook} className="btn btn-text btn-sm">{t("Ripristina aspetto predefinito")}</button>
-            </div>
-            {ksyncOn() && (
-              <div className="border-t border-outline-variant pt-3">
-                <p className="text-sm font-bold">{t("KOReader Sync")}</p>
-                {work.pmd5 ? (<>
-                  <p className="mt-1 text-xs text-on-surface-variant">{t("Libro collegato: KOReader lo riconosce come lo stesso file.")}</p>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    <button onClick={ksPushNow} className="btn btn-tonal btn-sm">{t("Manda posizione")}</button>
-                    <button onClick={ksPullNow} className="btn btn-tonal btn-sm">{t("Prendi posizione")}</button>
-                  </div>
-                </>) : (<>
-                  <p className="mt-1 text-xs text-on-surface-variant">{t("Questo libro è stato aggiunto prima del sync: collega una volta sola il suo file EPUB, così KOReader lo riconosce.")}</p>
-                  <button onClick={() => linkInput.current?.click()} className="btn btn-tonal btn-sm mt-2">{t("Collega il file EPUB")}</button>
-                </>)}
-                {note && <p role="status" className="mt-2 text-sm text-on-surface-variant">{note}</p>}
-                <input ref={linkInput} type="file" accept=".epub,.mobi,.azw3" className="hidden" onChange={(e) => { collegaEpub(e.target.files?.[0]); e.target.value = ""; }} />
-              </div>
-            )}
-          </>)}
-          {panel === "find" && (<>
-            <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { pushSearch(query.trim()); setHist(getSearches()); } }} placeholder={t("Cerca nei capitoli letti (fino al {n})", { n: maxRead })} aria-label={t("Cerca nel libro")} className="field" autoFocus />
-            {query.trim().length < 2 && hist.length > 0 && (
-              <div className="mt-2 flex flex-wrap gap-2" aria-label={t("Ricerche recenti")}>
-                {hist.map((h) => <button key={h} type="button" onClick={() => setQuery(h)} className="chip">{h}</button>)}
-              </div>
-            )}
-            {query.trim().length >= 2 && results.length === 0 && <p className="text-sm text-on-surface-variant">{t("Nessun risultato nei capitoli letti.")}</p>}
-            {results.length > 0 && <ul className="max-h-64 space-y-1 overflow-auto">
-              {results.map((r) => (
-                <li key={r.n}><button onClick={() => { setHl(query.trim()); go(r.n, { find: true }); setPanel(null); }} className="w-full rounded-2xl p-2 text-left hover:bg-on-surface/5">
-                  <span className="block text-xs font-bold text-primary">{t("Cap. {n}", { n: r.n })} · {r.title.slice(0, 40)}</span>
-                  <span className="block text-sm text-on-surface-variant">{r.snip}</span></button></li>))}
-            </ul>}
-            {hl && <button onClick={() => setHl("")} className="btn btn-text btn-sm">{t("Cancella evidenziazione")}</button>}
-          </>)}
-          {panel === "bm" && (<>
-            <button onClick={addBookmark} className="btn btn-tonal w-full"><Icon name="bookmark" className="h-5 w-5" />{t("Aggiungi segnalibro qui")}</button>
-            {visibleBm(bms).length > 0 && (
-              <button onClick={esportaBm} className="btn btn-outlined btn-sm w-full"><Icon name="download" className="h-4 w-4" />{t("Esporta segnalibri")}</button>
-            )}
-            {note && <p role="status" className="text-sm text-on-surface-variant">{note}</p>}
-            {visibleBm(bms).length === 0 ? <p className="text-sm text-on-surface-variant">{t("Nessun segnalibro. Scorri fino al punto che ti interessa e tocca “Aggiungi segnalibro qui”.")}</p> :
-              <ul className="max-h-64 space-y-1 overflow-auto">
-                {visibleBm(bms).map((b) => (
-                  <li key={b.id} className="flex items-center gap-1">
-                    <button onClick={() => { go(b.chapter, { y: b.y }); setPanel(null); }} className="min-w-0 flex-1 rounded-2xl p-2 text-left hover:bg-on-surface/5">
-                      <span className="block text-xs font-bold text-primary">{t("Cap. {n}", { n: b.chapter })}</span>
-                      <span className="block truncate text-sm text-on-surface-variant">{b.label}</span></button>
-                    <button onClick={() => removeBookmark(b.id)} aria-label={t("Elimina segnalibro")} className="icon-btn shrink-0"><Icon name="trash" /></button>
-                  </li>))}
-              </ul>}
-          </>)}
-          {panel === "ann" && (<>
-            <button onClick={openChapterNote} className="btn btn-tonal w-full"><Icon name="bulb" className="h-5 w-5" />{t("Nota su questo capitolo")}</button>
-            {visibleAnn(anns).length > 0 && (
-              <button onClick={esportaAnn} className="btn btn-outlined btn-sm w-full"><Icon name="download" className="h-4 w-4" />{t("Esporta annotazioni")}</button>
-            )}
-            {note && <p role="status" className="text-sm text-on-surface-variant">{note}</p>}
-            {visibleAnn(anns).length === 0 ? <p className="text-sm text-on-surface-variant">{t("Nessuna annotazione. Seleziona una frase nel testo per evidenziarla o aggiungere una nota.")}</p> :
-              <ul className="max-h-64 space-y-1 overflow-auto">
-                {visibleAnn(anns).map((a) => (
-                  <li key={a.id} className="flex items-center gap-1">
-                    <button onClick={() => goToAnn(a)} className="min-w-0 flex-1 rounded-2xl p-2 text-left hover:bg-on-surface/5">
-                      <span className="block text-xs font-bold text-primary">{t("Cap. {n}", { n: a.chapter })}</span>
-                      <span className="block truncate text-sm text-on-surface-variant">{a.kind === "note" ? t("Nota del capitolo") + " \u00b7 " + a.note : a.quote + (a.note ? " \u00b7 " + a.note : "")}</span></button>
-                    <button onClick={() => removeAnn(a.id)} aria-label={t("Elimina annotazione")} className="icon-btn shrink-0"><Icon name="trash" /></button>
-                  </li>))}
-              </ul>}
-          </>)}
-          </section>
-        </>
-      )}
-
-      {((autoMem.running && autoMem.chapter > 0) || autoMem.error || memDone !== null) && (pillTop !== null || pillBottom !== null) && (
-        <div role="status" onClick={() => { if (autoMem.error) dismissAutoMemError(); }} style={pillTop !== null ? { top: pillTop } : { bottom: pillBottom ?? 86 }} className={`fixed left-1/2 z-40 flex max-w-[min(68ch,calc(100vw-1.5rem))] -translate-x-1/2 items-center gap-2 rounded-full bg-surface-container/95 px-3 py-1 text-xs text-on-surface-variant shadow-[0_6px_28px_rgb(0_0_0/0.25)] backdrop-blur${autoMem.error ? " cursor-pointer" : ""}`}>
-          {autoMem.error ? (
-            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{t("Analisi automatica sospesa: {e}", { e: autoMem.error })}</span></>
-          ) : autoMem.running ? (
-            rateWait > 0 ? <span className="min-w-0 truncate">{t("Limite API: riprendo tra {s} s.", { s: rateWait })}</span> : <><Icon name="shield" className="h-4 w-4 shrink-0 animate-pulse" /><span className="min-w-0 truncate">{t("Analisi del capitolo {n} in corso...", { n: autoMem.chapter })}</span></>
-          ) : (
-            <><Icon name="shield" className="h-4 w-4 shrink-0" /><span className="min-w-0 truncate">{t("Memoria aggiornata fino al capitolo {n}.", { n: memDone ?? 0 })}</span></>
-          )}
-        </div>
-      )}
-      {n < maxRead && (
-        <div className="banner mx-auto mt-4 flex max-w-[68ch] items-center justify-between gap-3 text-sm">
-          <span className="flex items-center gap-2"><Icon name="shield" className="h-4 w-4 shrink-0" />{t("Stai rileggendo: l'AI conosce il libro fino al capitolo {n}.", { n: maxRead })}</span>
-          <button onClick={() => go(maxRead)} className="btn btn-text btn-sm shrink-0">{t("Vai al {n}", { n: maxRead })}</button>
-        </div>
-      )}
-      <article ref={articleRef} onMouseUp={() => setTimeout(selEnd, 50)} onTouchEnd={() => setTimeout(selEnd, 400)} onPointerDown={pgDown} onPointerUp={pgUp} onPointerCancel={() => { downRef.current = null; }} className={`mx-auto mt-8 ${THEMES[look.theme] ? "rounded-[28px] p-5" : ""} ${paged ? "overflow-hidden rc-paged-host" : ""}`} style={{ maxWidth: WIDTHS[look.width], ...(THEMES[look.theme] ? { background: THEMES[look.theme]!.bg, color: THEMES[look.theme]!.fg } : null) }}>
-        {/* in modalità a pagine questo contenitore scorre in colonne (una per pagina) */}
-        <div className={paged ? "rc-paged" : ""}>
-        <h2 className="text-[1.9rem] font-bold leading-tight" style={{ fontFamily: FONTS[look.font].stack }}>{chapter.title}</h2>
-        {chapterNote && (
-          <blockquote onClick={openChapterNote} className="mt-3 cursor-pointer rounded-2xl bg-primary-container/60 p-3 text-sm italic">
-            <span className="mb-1 flex items-center gap-1.5 text-xs font-bold not-italic"><Icon name="bulb" className="h-4 w-4" />{t("Nota del capitolo")}</span>
-            {chapterNote.note}
-          </blockquote>
-        )}
-        <div className={`mt-5 rc-text rc-para-${look.para} ${look.justify ? "rc-justify" : ""}`} style={{ fontFamily: FONTS[look.font].stack, fontSize: size, lineHeight: look.lh }}>
-          {parags}
-        </div>
-        <div className="mt-10 flex flex-wrap justify-between gap-3 rc-chapnav">
-          <button onClick={() => go(n - 1)} disabled={n <= 1} className="btn btn-outlined"><Icon name="prev" className="h-5 w-5" />{t("Precedente")}</button>
-          <button onClick={() => go(n + 1)} disabled={n >= total} className="btn btn-filled">{t("Capitolo successivo")}<Icon name="next" className="h-5 w-5" /></button>
-        </div>
-        </div>
-      </article>
-
-      {!immerse && <div ref={botRef} className="fixed inset-x-0 bottom-0 z-40">
-        {open && (
-          <section aria-label={t("Chiedi all'AI")} className="mx-3 mb-2 max-w-3xl rounded-[32px] bg-surface-container px-4 pb-3 pt-3 shadow-[0_6px_28px_rgb(0_0_0/0.25)] md:mx-auto md:px-6">
-            <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-outline-variant" aria-hidden />
-            <div className="flex items-center justify-between">
-              <h3 className="font-sans text-lg font-bold">{t("Chiedi all'AI")}</h3>
-              <button onClick={() => setOpen(false)} aria-label={t("Chiudi")} className="icon-btn"><Icon name="close" /></button>
-            </div>
-            <Conversazione work={work} current={maxRead} chunks={chunks} maxHeight="34dvh" />
-          </section>
-        )}
-        <div className="px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <div className="float-bar mx-auto flex max-w-3xl items-center gap-1 px-2 py-2">
-            <button onClick={() => go(n - 1)} disabled={n <= 1} aria-label={t("Capitolo precedente")} className="icon-btn"><Icon name="prev" /></button>
-            <select value={n} onChange={(e) => go(Number(e.target.value))} aria-label={t("Vai al capitolo")} className="select min-w-0 flex-1 rounded-full border-transparent bg-surface-lowest/60 text-sm font-medium">
-              {work.chapters.map((c) => <option key={c.n} value={c.n}>{c.n}. {c.title.slice(0, 32)}</option>)}
-            </select>
-            <button onClick={() => go(n + 1)} disabled={n >= total} aria-label={t("Capitolo successivo")} className="icon-btn"><Icon name="next" /></button>
-            <button onClick={() => setOpen(!open)} aria-expanded={open} className="btn btn-filled ml-1 min-h-[52px] px-5"><Icon name="chat" className="h-5 w-5" /><span className="hidden sm:inline">{open ? t("Chiudi") : t("Chiedi all'AI")}</span></button>
-          </div>
-        </div>
-      </div>}
-    </main>
-  );
-}
