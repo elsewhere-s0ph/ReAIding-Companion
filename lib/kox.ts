@@ -74,15 +74,71 @@ export type Walk = { clean: string; els: El[]; nds: Nd[]; head?: string };
 
 const INVISIBLE = new Set(["script", "style", "title", "rp", "rt"]);
 
+// Le entità nominate XHTML che il parser XML non conosce (l'XML vero ne ha cinque):
+// riscritte in forma numerica PRIMA del parse XML, così i libri che le usano (&nbsp; è
+// ovunque) ottengono comunque l'albero esatto di crengine invece del fallback. Le
+// sconosciute restano com'erano: se il file non è XML valido si ripiega sotto.
+const XENT: Record<string, string> = {
+  nbsp: "160", iexcl: "161", cent: "162", pound: "163", curren: "164", yen: "165",
+  brvbar: "166", sect: "167", uml: "168", copy: "169", ordf: "170", laquo: "171",
+  not: "172", shy: "173", reg: "174", macr: "175", deg: "176", plusmn: "177",
+  sup2: "178", sup3: "179", acute: "180", micro: "181", para: "182", middot: "183",
+  sup1: "185", cedil: "184", ordm: "186", raquo: "187", frac14: "188", frac12: "189",
+  frac34: "190", iquest: "191", times: "215", divide: "247",
+  Agrave: "192", Aacute: "193", Acirc: "194", Atilde: "195", Auml: "196", Aring: "197",
+  AElig: "198", Ccedil: "199", Egrave: "200", Eacute: "201", Ecirc: "202", Euml: "203",
+  Igrave: "204", Iacute: "205", Icirc: "206", Iuml: "207", ETH: "208", Ntilde: "209",
+  Ograve: "210", Oacute: "211", Ocirc: "212", Otilde: "213", Ouml: "214", Oslash: "216",
+  Ugrave: "217", Uacute: "218", Ucirc: "219", Uuml: "220", Yacute: "221", THORN: "222",
+  szlig: "223", agrave: "224", aacute: "225", acirc: "226", atilde: "227", auml: "228",
+  aring: "229", aelig: "230", ccedil: "231", egrave: "232", eacute: "233", ecirc: "234",
+  euml: "235", igrave: "236", iacute: "237", icirc: "238", iuml: "239", eth: "240",
+  ntilde: "241", ograve: "242", oacute: "243", ocirc: "244", otilde: "245", ouml: "246",
+  oslash: "248", ugrave: "249", uacute: "250", ucirc: "251", uuml: "252", yacute: "253",
+  thorn: "254", yuml: "255",
+  OElig: "338", oelig: "339", Scaron: "352", scaron: "353", Yuml: "376", fnof: "402",
+  circ: "710", tilde: "732", ensp: "8194", emsp: "8195", thinsp: "8201",
+  zwnj: "8204", zwj: "8205", lrm: "8206", rlm: "8207",
+  ndash: "8211", mdash: "8212", lsquo: "8216", rsquo: "8217", sbquo: "8218",
+  ldquo: "8220", rdquo: "8221", bdquo: "8222", dagger: "8224", Dagger: "8225",
+  bull: "8226", hellip: "8230", permil: "8240", prime: "8242", Prime: "8243",
+  lsaquo: "8249", rsaquo: "8250", oline: "8254", frasl: "8260", euro: "8364",
+  image: "8465", weierp: "8472", real: "8476", trade: "8482", minus: "8722",
+  infin: "8734", ne: "8800", equiv: "8801", le: "8804", ge: "8805", asymp: "8776",
+  larr: "8592", uarr: "8593", rarr: "8594", darr: "8595", harr: "8596",
+  alpha: "945", beta: "946", gamma: "947", delta: "948", epsilon: "949", zeta: "950",
+  eta: "951", theta: "952", iota: "953", kappa: "954", lambda: "955", mu: "956",
+  nu: "957", xi: "958", omicron: "959", pi: "960", rho: "961", sigmaf: "962",
+  sigma: "963", tau: "964", upsilon: "965", phi: "966", chi: "967", psi: "968",
+  omega: "969",
+};
+
+// Il DOM di crengine nasce dal parse XML dell'XHTML (l'EPUB lo richiede): lì <a id="x"/>
+// e <span/> sono elementi VUOTI. Il parser text/html del browser invece ignora la barra
+// e li APRE, annidandoci dentro tutto ciò che segue: il TESTO esce identico ma
+// l'ALBERO no (catene di elementi e numerazione text() sbagliate), e gli XPointer
+// profondi puntavano altrove: la causa silenziosa degli atterraggi sbagliati sui libri
+// con anchor/span auto-chiusi, tipici delle conversioni vecchie. Si prova PRIMA il
+// parse XML (con le entità nominate riscritte in numeriche), e si ripiega su text/html
+// solo se il file non è XML valido (tag soup): stessa funzione in tutte le strade
+// (import E sync), l'uguaglianza del testo resta per costruzione.
+function parseXhtml(html: string): Document | null {
+  let pre = html;
+  try { pre = html.replace(/&([a-zA-Z][a-zA-Z0-9]*);/g, (m, n: string) => (XENT[n] ? "&#" + XENT[n] + ";" : m)); } catch { pre = html; }
+  try {
+    const d = new DOMParser().parseFromString(pre, "application/xhtml+xml");
+    if (d && !d.querySelector("parsererror") && (d.body || d.getElementsByTagName("body").length > 0)) return d;
+  } catch { /* si ripiega qui sotto */ }
+  try {
+    const d = new DOMParser().parseFromString(html, "text/html");
+    if (d?.body) return d;
+  } catch { /* niente da fare */ }
+  return null;
+}
+
 function walkXhtml(html: string): Walk | null {
-  let doc: Document | null = null;
-  // STESSO parser del testo del capitolo (text/html, come htmlToText di parsers.ts):
-  // così l'albero è identico a quello da cui è nato chapter.text e la verifica di
-  // uguaglianza è davvero significativa (non "fallisce" per libri che l'app importa
-  // benissimo: tag non chiusi, entità HTML5, contenuti fuori dal body... crengine
-  // del resto è un parser leniente pure lui). Il numbering crengine vale uguale.
-  try { doc = new DOMParser().parseFromString(html, "text/html"); } catch { return null; }
-  const body = doc?.body || null;
+  const doc = parseXhtml(html);
+  const body = doc ? (doc.body || doc.getElementsByTagName("body")[0] || null) : null;
   if (!body) return null;
 
   const els: El[] = [];

@@ -157,7 +157,11 @@ export async function ksPush(cfg: KSyncCfg, doc: string, progress: string, perce
   // timestamp del server (secondi): 0 = non riuscito (silenzioso: il sync non disturba la lettura)
   try {
     const r = await ksFetch("/syncs/progress", "PUT", { document: doc, progress, percentage, device: cfg.device, device_id: deviceId() }, cfg);
-    if (r.status === 200 && typeof r.json?.timestamp === "number") return r.json.timestamp;
+    // [K-FLD-13]: il timestamp è MUST nella risposta del GET, solo SHOULD in quella del
+    // PUT. Certi server rispondono {status:"success"} o un timestamp come stringa ISO:
+    // il push è riuscito lo stesso. Successo = 200; il timestamp mancante si stima con
+    // l'orologio locale (sempre "secondi da epoch", l'unità che confronta KOReader).
+    if (r.status === 200) return typeof r.json?.timestamp === "number" ? r.json.timestamp : Math.floor(Date.now() / 1000);
   } catch { /* ignora */ }
   return 0;
 }
@@ -166,8 +170,13 @@ export async function ksPullRaw(cfg: KSyncCfg, doc: string): Promise<{ status: n
     const r = await ksFetch("/syncs/progress/" + encodeURIComponent(doc), "GET", null, cfg);
     if (r.status !== 200 || !r.json || typeof r.json !== "object") return { status: r.status, rec: null };
     const j = r.json;
-    if (typeof j.percentage !== "number" || typeof j.timestamp !== "number") return { status: 200, rec: null }; // posizione mai salvata: JSON vuoto
-    return { status: 200, rec: { percentage: j.percentage, progress: String(j.progress ?? ""), device: String(j.device ?? ""), device_id: j.device_id, timestamp: j.timestamp } };
+    // "Mai sincronizzato" si riconosce dall'ASSENZA di percentage, non da altro
+    // ([K-GET-3]). Il timestamp può mancare su server non del tutto conformi
+    // ([K-FLD-13]): il record resta valido con ts 0 ("di epoca ignota", sempre vecchio
+    // nei confronti). Buttarlo farebbe sembrare il libro mai letto... e sovrascriverlo.
+    if (typeof j.percentage !== "number") return { status: 200, rec: null };
+    const ts = typeof j.timestamp === "number" ? j.timestamp : 0;
+    return { status: 200, rec: { percentage: j.percentage, progress: String(j.progress ?? ""), device: String(j.device ?? ""), device_id: j.device_id, timestamp: ts } };
   } catch { return { status: 0, rec: null }; }
 }
 export async function ksPull(cfg: KSyncCfg, doc: string): Promise<KSyncRec> {
@@ -246,10 +255,20 @@ export function ksXpFrag(progress: string): number | null {
 // sua posizione È la cima dell'item, o quando ri-pusca la posizione appena tirata dal pull).
 // La percentuale di un record nostro è nel NOSTRO modello (caratteri), quella di uno
 // straniero nel suo (Readest: pagine!) e mescolarle può atterrare avanti al punto letto.
-// Il campo device distingue: record nostro → stima come sempre (modello combaciante);
+// Il device_id distingue (fallback sul nome): record nostro → stima come sempre;
 // straniero → solo il capitolo è certo, si atterra alla CIMA del capitolo, MAI stime.
 const KS_OWN_XP = /^\/body(?:\[1\])?\/DocFragment\[\d+\]\/body(?:\[1\])?$/;
-const ownDevice = (): string => { try { return loadKSync()?.device || ""; } catch { return ""; } };
+// Un record ridotto è NOSTRO (scritto da questa app prima della mappa) quando il
+// device_id combacia: lo mandiamo a ogni PUT ed è l'unico confronto esatto ([K-FLD-8]:
+// l'autorilevamento È il ruolo di quel campo nel protocollo). Il NOME del dispositivo
+// non basta: è editabile e il default ("reAIding") è uguale su ogni installazione,
+// così due reAIding si scambierebbero i record come "nostri" stimandoli col modello
+// sbagliato. Senza device_id (client che non lo manda) si ripiega sul nome, come KOReader.
+const ownRec = (rec: { device: string; device_id?: string }): boolean => {
+  if (rec.device_id) return rec.device_id === deviceId();
+  const own = loadKSync()?.device || "";
+  return !!own && rec.device === own;
+};
 
 // Atterraggio del pull: dal record remoto ricava il capitolo e, quando può, anche il
 // punto ESATTO dentro il capitolo (off = caratteri dal suo inizio; frac = la sua
@@ -278,8 +297,7 @@ export async function ksLanding(bookId: string, chapters: { n: number; text: str
       return { cap: c.n, frac: null, off: null }; // capitolo esatto, punto interno non mappabile
     }
     let tot = 0, before = 0;
-    const own = ownDevice();
-    if (!own || rec.device !== own) return { cap: c.n, frac: 0, off: null }; // ridotto di un ALTRO client: dice solo "questo capitolo", la sua percentuale vive in un altro modello (Readest: pagine): si atterra alla cima, MAI stime dentro il capitolo
+    if (!ownRec(rec)) return { cap: c.n, frac: 0, off: null }; // ridotto di un ALTRO client: dice solo "questo capitolo", la sua percentuale vive in un altro modello (Readest: pagine): si atterra alla cima, MAI stime dentro il capitolo
     for (const x of chapters) { tot += (x.text || "").length; if (x.n < c.n) before += (x.text || "").length; }
     const frac = tot > 0 ? (rec.percentage * tot - before) / len : 0;
     return { cap: c.n, frac: Math.min(1, Math.max(0, frac)), off: null };
@@ -316,9 +334,8 @@ export async function planKsPush(bookId: string, rec: KSyncRec | null, chapters:
     if (remote.n > our.n) return "ahead";
     if (remote.n < our.n) return "push";
     if (KS_OWN_XP.test((rec.progress || "").trim())) {
-      const own = ownDevice();
-      if (!own || rec.device !== own) return "push"; // ridotto di un ALTRO client nello stesso capitolo: dice solo "questo capitolo", il nostro XPointer è al carattere: più preciso, si sovrascrive (l'altro dispositivo resta nel capitolo, mai un capitolo indietro)
-      return our.pct > rec.percentage ? "push" : "same"; // record nostro pre-mappa: percentuale confrontabile
+      if (!ownRec(rec)) return "push"; // ridotto di un ALTRO client nello stesso capitolo: dice solo "questo capitolo", il nostro XPointer è al carattere: più preciso, si sovrascrive (l'altro dispositivo resta nel capitolo, mai un capitolo indietro)
+      return our.pct > rec.percentage ? "push" : "same"; // record nostro pre-mappa (device_id combacia): percentuale confrontabile
     }
     const off = await koxOff(bookId, frag, remote.text || "", rec.progress || ""); // posizione profonda: esatta
     if (off === null) return "same"; // non mappabile: meglio non toccare
@@ -338,8 +355,11 @@ export async function planKsPush(bookId: string, rec: KSyncRec | null, chapters:
 // lo calcola qui (deep se c'è la mappa): serve il capitolo corrente e il libro.
 export type KsPushRes = { pushed: boolean; reason: "ok" | "ahead" | "same" | "unknown" | "error"; ts: number };
 export async function ksPushGuarded(cfg: KSyncCfg, bookId: string, doc: string, chapters: { n: number; text: string; frag?: number }[], ch: { n: number; frag?: number; text?: string }, our: { n: number; pct: number; chars: number }): Promise<KsPushRes> {
+  // Un GET che non riesce NON blocca più il push: il client di riferimento scrive senza
+  // leggere prima, e certi server "quasi" conformi rispondono 404 o 502 per un documento
+  // mai visto (kosync-conformance, survey §11.4), che per noi vale "nessun record da
+  // proteggere". Se sono le credenziali o la rete, fallirà uguale anche il PUT sotto.
   const cur = await ksPullRaw(cfg, doc);
-  if (cur.status !== 200) return { pushed: false, reason: "error", ts: 0 }; // server muto o auth rifiutata: non si scrive alla cieca
   const plan = await planKsPush(bookId, cur.rec, chapters, our);
   if (plan !== "push") return { pushed: false, reason: plan, ts: 0 };
   const progress = await ksProgressFor(bookId, ch, our.chars);
